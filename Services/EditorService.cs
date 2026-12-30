@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio;
@@ -156,17 +157,25 @@ namespace OpenAiStudioVS.Services
         public static async Task<bool> ReplaceSpanAsync(string filePath, int start, int length, string newText)
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-            IWpfTextView view = FindOpenWpfTextViewOnUIThread(filePath) ?? GetActiveWpfTextViewOnUIThread();
-            if (view == null)
+            ITextBuffer buffer = FindOpenTextBufferOnUIThread(filePath);
+            if (buffer == null)
+            {
+                IWpfTextView activeView = GetActiveWpfTextViewOnUIThread();
+                if (activeView != null)
+                {
+                    buffer = activeView.TextDataModel?.DocumentBuffer ?? activeView.TextBuffer;
+                }
+            }
+            if (buffer == null)
             {
                 return false;
             }
 
-            ITextSnapshot snapshot = view.TextSnapshot;
+            ITextSnapshot snapshot = buffer.CurrentSnapshot;
             int safeStart = Math.Max(0, Math.Min(start, snapshot.Length));
             int safeLength = Math.Max(0, Math.Min(length, snapshot.Length - safeStart));
 
-            using (ITextEdit edit = view.TextBuffer.CreateEdit())
+            using (ITextEdit edit = buffer.CreateEdit())
             {
                 edit.Replace(new Span(safeStart, safeLength), newText ?? string.Empty);
                 edit.Apply();
@@ -183,13 +192,8 @@ namespace OpenAiStudioVS.Services
             }
 
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-            IWpfTextView view = FindOpenWpfTextViewOnUIThread(fullPath);
-            if (view == null)
-            {
-                return null;
-            }
-
-            return view.TextSnapshot.GetText();
+            ITextBuffer buffer = FindOpenTextBufferOnUIThread(fullPath);
+            return buffer == null ? null : buffer.CurrentSnapshot.GetText();
         }
 
         public static async Task<bool> ApplyFileEditAsync(PendingFileEdit pendingEdit)
@@ -202,19 +206,21 @@ namespace OpenAiStudioVS.Services
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
             try
             {
-                string dir = Path.GetDirectoryName(pendingEdit.FullPath);
+                string fullPath = Path.GetFullPath(pendingEdit.FullPath);
+                string dir = Path.GetDirectoryName(fullPath);
                 if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                 {
                     Directory.CreateDirectory(dir);
                 }
 
-                // If the document is currently open in VS, apply through ITextBuffer so Ctrl+Z undo works natively.
-                IWpfTextView openView = FindOpenWpfTextViewOnUIThread(pendingEdit.FullPath);
-                if (openView != null)
+                // Prefer editing the live RDT/editor ITextBuffer so VS never pops "modified outside source editor"
+                // and native Ctrl+Z undo works seamlessly (including background/lazy tabs and split views).
+                ITextBuffer openBuffer = FindOpenTextBufferOnUIThread(fullPath);
+                if (openBuffer != null)
                 {
-                    using (ITextEdit edit = openView.TextBuffer.CreateEdit())
+                    using (ITextEdit edit = openBuffer.CreateEdit())
                     {
-                        edit.Replace(new Span(0, openView.TextSnapshot.Length), pendingEdit.ProposedContent ?? string.Empty);
+                        edit.Replace(new Span(0, openBuffer.CurrentSnapshot.Length), pendingEdit.ProposedContent ?? string.Empty);
                         edit.Apply();
                     }
                     pendingEdit.IsApplied = true;
@@ -222,23 +228,36 @@ namespace OpenAiStudioVS.Services
                     return true;
                 }
 
-                File.WriteAllText(pendingEdit.FullPath, pendingEdit.ProposedContent ?? string.Empty, new UTF8Encoding(false));
+                WriteFileSilentlyOnUIThread(fullPath, pendingEdit.ProposedContent ?? string.Empty);
                 pendingEdit.IsApplied = true;
-                OutputLogger.Info("Edit", "Wrote edit to disk: " + pendingEdit.RelativePath);
+                OutputLogger.Info("Edit", "Wrote edit silently to disk: " + pendingEdit.RelativePath);
 
                 try
                 {
                     VsShellUtilities.OpenDocument(
                         ServiceProvider.GlobalProvider,
-                        pendingEdit.FullPath,
-                        Guid.Empty,
+                        fullPath,
+                        VSConstants.LOGVIEWID_TextView,
                         out _,
                         out _,
                         out _);
                 }
                 catch
                 {
-                    // File was already written successfully; ignore open failure.
+                    try
+                    {
+                        VsShellUtilities.OpenDocument(
+                            ServiceProvider.GlobalProvider,
+                            fullPath,
+                            Guid.Empty,
+                            out _,
+                            out _,
+                            out _);
+                    }
+                    catch
+                    {
+                        // File was already written successfully; ignore open failure.
+                    }
                 }
 
                 return true;
@@ -555,7 +574,70 @@ namespace OpenAiStudioVS.Services
             return adapters == null ? null : adapters.GetWpfTextView(activeView);
         }
 
-        private static IWpfTextView FindOpenWpfTextViewOnUIThread(string fullPath)
+        private static void WriteFileSilentlyOnUIThread(string fullPath, string content)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+
+            bool hasBom = HasUtf8Bom(fullPath);
+            Encoding encoding = new UTF8Encoding(hasBom);
+            IVsFileChangeEx fileChange = Package.GetGlobalService(typeof(SVsFileChangeEx)) as IVsFileChangeEx;
+            bool ignored = false;
+
+            try
+            {
+                if (fileChange != null)
+                {
+                    try
+                    {
+                        fileChange.IgnoreFile(0, fullPath, 1);
+                        ignored = true;
+                    }
+                    catch
+                    {
+                        // Proceed with write even if file change suppression is unavailable.
+                    }
+                }
+
+                File.WriteAllText(fullPath, content ?? string.Empty, encoding);
+            }
+            finally
+            {
+                if (ignored && fileChange != null)
+                {
+                    try { fileChange.SyncFile(fullPath); } catch { }
+                    try { fileChange.IgnoreFile(0, fullPath, 0); } catch { }
+                }
+            }
+        }
+
+        private static bool HasUtf8Bom(string fullPath)
+        {
+            try
+            {
+                if (!File.Exists(fullPath))
+                {
+                    return false;
+                }
+
+                using (FileStream fs = File.OpenRead(fullPath))
+                {
+                    if (fs.Length < 3)
+                    {
+                        return false;
+                    }
+                    int b0 = fs.ReadByte();
+                    int b1 = fs.ReadByte();
+                    int b2 = fs.ReadByte();
+                    return b0 == 0xEF && b1 == 0xBB && b2 == 0xBF;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static ITextBuffer FindOpenTextBufferOnUIThread(string fullPath)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             if (string.IsNullOrWhiteSpace(fullPath))
@@ -563,40 +645,130 @@ namespace OpenAiStudioVS.Services
                 return null;
             }
 
+            string normalizedPath;
             try
             {
-                bool isOpen = VsShellUtilities.IsDocumentOpen(
-                    ServiceProvider.GlobalProvider,
-                    fullPath,
-                    Guid.Empty,
-                    out _,
-                    out _,
-                    out IVsWindowFrame windowFrame);
-
-                if (!isOpen || windowFrame == null)
-                {
-                    return null;
-                }
-
-                IVsTextView textView = VsShellUtilities.GetTextView(windowFrame);
-                if (textView == null)
-                {
-                    return null;
-                }
-
-                IComponentModel componentModel = Package.GetGlobalService(typeof(SComponentModel)) as IComponentModel;
-                if (componentModel == null)
-                {
-                    return null;
-                }
-
-                IVsEditorAdaptersFactoryService adapters = componentModel.GetService<IVsEditorAdaptersFactoryService>();
-                return adapters == null ? null : adapters.GetWpfTextView(textView);
+                normalizedPath = Path.GetFullPath(fullPath);
             }
             catch
             {
+                normalizedPath = fullPath;
+            }
+
+            IComponentModel componentModel = Package.GetGlobalService(typeof(SComponentModel)) as IComponentModel;
+            IVsEditorAdaptersFactoryService adapters = componentModel == null ? null : componentModel.GetService<IVsEditorAdaptersFactoryService>();
+            if (adapters == null)
+            {
                 return null;
             }
+
+            // Strategy A: Running Document Table (catches active, background/lazy, split, and XAML/code tabs).
+            try
+            {
+                IVsRunningDocumentTable rdt = Package.GetGlobalService(typeof(SVsRunningDocumentTable)) as IVsRunningDocumentTable;
+                if (rdt != null)
+                {
+                    IntPtr pUnkDocData = IntPtr.Zero;
+                    try
+                    {
+                        int hr = rdt.FindAndLockDocument(
+                            (uint)_VSRDTFLAGS.RDT_NoLock,
+                            normalizedPath,
+                            out _,
+                            out _,
+                            out pUnkDocData,
+                            out _);
+
+                        if (ErrorHandler.Succeeded(hr) && pUnkDocData != IntPtr.Zero)
+                        {
+                            object docData = Marshal.GetObjectForIUnknown(pUnkDocData);
+                            IVsTextBuffer vsBuffer = docData as IVsTextBuffer;
+                            if (vsBuffer == null && docData is IVsTextBufferProvider provider)
+                            {
+                                if (ErrorHandler.Succeeded(provider.GetTextBuffer(out IVsTextLines lines)))
+                                {
+                                    vsBuffer = lines;
+                                }
+                            }
+
+                            if (vsBuffer != null)
+                            {
+                                ITextBuffer docBuffer = adapters.GetDocumentBuffer(vsBuffer) ?? adapters.GetDataBuffer(vsBuffer);
+                                if (docBuffer != null)
+                                {
+                                    return docBuffer;
+                                }
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        if (pUnkDocData != IntPtr.Zero)
+                        {
+                            Marshal.Release(pUnkDocData);
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Fall through to multi-view IsDocumentOpen lookup.
+            }
+
+            // Strategy B: VsShellUtilities.IsDocumentOpen across logical views.
+            Guid[] logicalViews = new[]
+            {
+                VSConstants.LOGVIEWID_TextView,
+                VSConstants.LOGVIEWID_Code,
+                Guid.Empty
+            };
+
+            for (int i = 0; i < logicalViews.Length; i++)
+            {
+                try
+                {
+                    bool isOpen = VsShellUtilities.IsDocumentOpen(
+                        ServiceProvider.GlobalProvider,
+                        normalizedPath,
+                        logicalViews[i],
+                        out _,
+                        out _,
+                        out IVsWindowFrame windowFrame);
+
+                    if (!isOpen || windowFrame == null)
+                    {
+                        continue;
+                    }
+
+                    IVsTextView textView = VsShellUtilities.GetTextView(windowFrame);
+                    if (textView != null)
+                    {
+                        IWpfTextView wpfView = adapters.GetWpfTextView(textView);
+                        if (wpfView != null)
+                        {
+                            return wpfView.TextDataModel?.DocumentBuffer ?? wpfView.TextBuffer;
+                        }
+                    }
+
+                    if (ErrorHandler.Succeeded(windowFrame.GetProperty((int)__VSFPROPID.VSFPROPID_DocView, out object docView)) &&
+                        docView is IVsCodeWindow codeWin &&
+                        ErrorHandler.Succeeded(codeWin.GetBuffer(out IVsTextLines codeLines)) &&
+                        codeLines != null)
+                    {
+                        ITextBuffer codeBuffer = adapters.GetDocumentBuffer(codeLines) ?? adapters.GetDataBuffer(codeLines);
+                        if (codeBuffer != null)
+                        {
+                            return codeBuffer;
+                        }
+                    }
+                }
+                catch
+                {
+                    // Continue trying remaining logical views.
+                }
+            }
+
+            return null;
         }
     }
 }
