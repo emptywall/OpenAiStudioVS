@@ -5,6 +5,7 @@ using Microsoft.VisualStudio.OLE.Interop;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Text.Editor;
 using OpenAiStudioVS.Infrastructure;
+using OpenAiStudioVS.Settings;
 
 namespace OpenAiStudioVS.Completion
 {
@@ -45,8 +46,12 @@ namespace OpenAiStudioVS.Completion
                     SuggestionSession session = SuggestionSession.GetOrCreate(_view);
                     if (session.HasActiveSuggestion)
                     {
+                        ShortcutSettings shortcuts = SettingsStore.Instance.Current.Shortcuts;
+                        bool allowTab = shortcuts == null || shortcuts.EnableTabAcceptCompletion;
+                        bool allowWord = shortcuts == null || shortcuts.EnableWordAcceptCompletion;
+
                         var cmdId = (VSConstants.VSStd2KCmdID)nCmdID;
-                        if (cmdId == VSConstants.VSStd2KCmdID.TAB || cmdId == VSConstants.VSStd2KCmdID.BACKTAB)
+                        if (allowTab && (cmdId == VSConstants.VSStd2KCmdID.TAB || cmdId == VSConstants.VSStd2KCmdID.BACKTAB))
                         {
                             if (session.AcceptSuggestion())
                             {
@@ -58,8 +63,9 @@ namespace OpenAiStudioVS.Completion
                             session.DismissSuggestion("esc pressed");
                             return VSConstants.S_OK;
                         }
-                        else if (cmdId == VSConstants.VSStd2KCmdID.WORDNEXT ||
-                                 (cmdId == VSConstants.VSStd2KCmdID.RIGHT && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control))
+                        else if (allowWord &&
+                                 (cmdId == VSConstants.VSStd2KCmdID.WORDNEXT ||
+                                  (cmdId == VSConstants.VSStd2KCmdID.RIGHT && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)))
                         {
                             if (session.AcceptNextWord())
                             {

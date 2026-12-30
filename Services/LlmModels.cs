@@ -107,4 +107,15 @@ namespace OpenAiStudioVS.Services
         public bool IsApplied { get; set; }
         public bool IsDismissed { get; set; }
     }
+
+    public sealed class VsErrorItemInfo
+    {
+        public string Severity { get; set; } = "Error";
+        public string FilePath { get; set; } = string.Empty;
+        public string RelativePath { get; set; } = string.Empty;
+        public int Line { get; set; }
+        public int Column { get; set; }
+        public string Project { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+    }
 }

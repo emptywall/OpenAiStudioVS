@@ -7,10 +7,11 @@
              Background="{DynamicResource {x:Static vsshell:VsBrushes.WindowKey}}"
              Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}"
              mc:Ignorable="d"
-             d:DesignHeight="680"
-             d:DesignWidth="440"
+             d:DesignHeight="700"
+             d:DesignWidth="450"
              Loaded="OnControlLoaded"
-             Unloaded="OnControlUnloaded">
+             Unloaded="OnControlUnloaded"
+             PreviewKeyDown="OnControlPreviewKeyDown">
   <Grid Margin="8">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
@@ -22,7 +23,7 @@
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <!-- Row 0: 顶部工具栏（模型 / 历史 / 新会话 / 设置 / 模式 / 当前会话标题） -->
+    <!-- Row 0: 顶部工具栏（模型 / 历史 / 新会话 / 设置 / 模式 / 当前会话标题与导出） -->
     <Border Grid.Row="0" Padding="6" CornerRadius="4" Background="#14808080" BorderBrush="#33808080" BorderThickness="1" Margin="0,0,0,6">
       <StackPanel>
         <Grid Margin="0,0,0,6">
@@ -56,7 +57,7 @@
                   Grid.Column="3"
                   Content="设置"
                   Padding="7,3"
-                  ToolTip="打开模型与网关设置（指令：/settings）"
+                  ToolTip="打开模型、自定义指令、快捷键与规则设置（指令：/settings）"
                   Click="OnSettingsClick" />
         </Grid>
 
@@ -87,12 +88,27 @@
         </Grid>
 
         <DockPanel>
-          <Button x:Name="RenameSessionButton"
-                  DockPanel.Dock="Right"
-                  Content="重命名"
-                  FontSize="11"
-                  Padding="6,1"
-                  Click="OnRenameSessionClick" />
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="CopySessionMdButton"
+                    Content="复制 MD"
+                    FontSize="11"
+                    Padding="6,1"
+                    Margin="0,0,4,0"
+                    ToolTip="复制当前会话 Markdown 到剪贴板（指令：/copy）"
+                    Click="OnCopySessionMdClick" />
+            <Button x:Name="ExportSessionButton"
+                    Content="导出 MD"
+                    FontSize="11"
+                    Padding="6,1"
+                    Margin="0,0,4,0"
+                    ToolTip="导出当前会话为 Markdown 文件（指令：/export）"
+                    Click="OnExportSessionClick" />
+            <Button x:Name="RenameSessionButton"
+                    Content="重命名"
+                    FontSize="11"
+                    Padding="6,1"
+                    Click="OnRenameSessionClick" />
+          </StackPanel>
           <TextBlock x:Name="SessionTitleTextBlock"
                      Text="会话：新会话"
                      FontSize="11"
@@ -117,6 +133,7 @@
       <StackPanel>
         <DockPanel Margin="0,0,0,5">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="HistoryExportButton" Content="导出" FontSize="11" Padding="6,2" Margin="4,0,0,0" ToolTip="导出选中历史会话为 Markdown" Click="OnHistoryExportClick" />
             <Button x:Name="HistoryRenameButton" Content="重命名" FontSize="11" Padding="6,2" Margin="4,0,0,0" Click="OnHistoryRenameClick" />
             <Button x:Name="HistoryDeleteButton" Content="删除" FontSize="11" Padding="6,2" Margin="4,0,0,0" Click="OnHistoryDeleteClick" />
           </StackPanel>
@@ -175,7 +192,7 @@
                   Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}" />
       </StackPanel>
       <TextBlock x:Name="ActiveFileHintTextBlock"
-                 Text="支持 / 指令 与 @ 引用"
+                 Text="支持 / 指令 与 @errors / @git / @file"
                  Opacity="0.65"
                  FontSize="11"
                  VerticalAlignment="Center"
@@ -221,9 +238,11 @@
     <!-- Row 5: 快捷指令按钮栏 -->
     <WrapPanel Grid.Row="5" Margin="0,0,0,4">
       <Button x:Name="QuickSlashButton" Content="/ 指令" FontSize="11" Padding="6,2" Margin="0,0,4,2" Click="OnQuickSlashClick" />
-      <Button x:Name="QuickMentionButton" Content="@ 引用文件" FontSize="11" Padding="6,2" Margin="0,0,4,2" Click="OnQuickMentionClick" />
+      <Button x:Name="QuickMentionButton" Content="@ 引用" FontSize="11" Padding="6,2" Margin="0,0,4,2" Click="OnQuickMentionClick" />
       <Button x:Name="QuickExplainButton" Content="解释" FontSize="11" Padding="6,2" Margin="0,0,4,2" Click="OnQuickExplainClick" />
       <Button x:Name="QuickFixButton" Content="修复" FontSize="11" Padding="6,2" Margin="0,0,4,2" Click="OnQuickFixClick" />
+      <Button x:Name="QuickFixErrorsButton" Content="修报错" FontSize="11" Padding="6,2" Margin="0,0,4,2" ToolTip="读取 VS 错误列表并修复编译报错（/fix-errors）" Click="OnQuickFixErrorsClick" />
+      <Button x:Name="QuickCommitButton" Content="生成Commit" FontSize="11" Padding="6,2" Margin="0,0,4,2" ToolTip="根据 Git 变更生成提交信息（/commit）" Click="OnQuickCommitClick" />
       <Button x:Name="QuickRefactorButton" Content="重构" FontSize="11" Padding="6,2" Margin="0,0,4,2" Click="OnQuickRefactorClick" />
       <Button x:Name="QuickTestsButton" Content="单测" FontSize="11" Padding="6,2" Margin="0,0,4,2" Click="OnQuickTestsClick" />
       <Button x:Name="QuickReviewButton" Content="审查" FontSize="11" Padding="6,2" Margin="0,0,4,2" Click="OnQuickReviewClick" />
@@ -244,21 +263,21 @@
                VerticalScrollBarVisibility="Auto"
                Padding="6"
                Margin="0,0,0,6"
-               ToolTip="输入 / 查看指令，输入 @ 引用上下文或文件；Enter 发送，Shift+Enter 换行"
+               ToolTip="输入 / 查看指令，输入 @ 引用文件/错误列表/Git；Enter 发送，Shift+Enter 换行"
                Background="{DynamicResource {x:Static vsshell:VsBrushes.WindowKey}}"
                Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}"
                BorderBrush="#44808080"
                PreviewKeyDown="OnPromptPreviewKeyDown"
                TextChanged="OnPromptTextChanged" />
       <DockPanel Grid.Row="1">
-        <TextBlock x:Name="StatusTextBlock"
-                   DockPanel.Dock="Left"
-                   Text="就绪"
-                   Opacity="0.7"
-                   FontSize="11"
-                   VerticalAlignment="Center"
-                   TextTrimming="CharacterEllipsis" />
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+          <TextBlock x:Name="TokenEstimateTextBlock"
+                     Text="~0 tokens"
+                     Opacity="0.6"
+                     FontSize="10"
+                     VerticalAlignment="Center"
+                     Margin="0,0,8,0"
+                     ToolTip="当前会话历史上下文的估算 Token 数" />
           <Button x:Name="StopButton"
                   Content="停止"
                   Padding="12,4"
@@ -271,6 +290,12 @@
                   FontWeight="SemiBold"
                   Click="OnSendClick" />
         </StackPanel>
+        <TextBlock x:Name="StatusTextBlock"
+                   Text="就绪"
+                   Opacity="0.7"
+                   FontSize="11"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" />
       </DockPanel>
     </Grid>
   </Grid>

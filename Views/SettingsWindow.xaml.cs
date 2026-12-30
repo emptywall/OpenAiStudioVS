@@ -2,10 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using Microsoft.VisualStudio.Shell;
+using OpenAiStudioVS.Infrastructure;
 using OpenAiStudioVS.Services;
 using OpenAiStudioVS.Settings;
+using Task = System.Threading.Tasks.Task;
 
 namespace OpenAiStudioVS.Views
 {
@@ -13,22 +18,56 @@ namespace OpenAiStudioVS.Views
     {
         private readonly PluginSettings _working;
         private readonly LlmClient _client = new LlmClient();
-        private ModelProfile _selected;
+
+        private ModelProfile _selectedProfile;
         private bool _suppressSelectionSave;
 
-        public SettingsWindow()
+        private CustomSlashCommand _selectedCommand;
+        private bool _suppressCommandSelectionSave;
+
+        public SettingsWindow() : this(0)
+        {
+        }
+
+        public SettingsWindow(int initialTabIndex)
         {
             InitializeComponent();
             _working = SettingsStore.Instance.Current;
+            if (_working.Shortcuts == null)
+            {
+                _working.Shortcuts = ShortcutSettings.CreateDefault();
+            }
+            if (_working.CustomCommands == null)
+            {
+                _working.CustomCommands = new List<CustomSlashCommand>();
+            }
 
+            // Tab 1: Profiles
+            RebuildList(_working.ActiveProfileId);
+
+            // Tab 2: Custom Slash Commands
+            RebuildCustomCommandsList(0);
+
+            // Tab 3: Shortcuts
+            PopulateShortcuts(_working.Shortcuts);
+
+            // Tab 4: Rules & Advanced
             EnableAutoCompletionCheckBox.IsChecked = _working.EnableAutoCompletion;
             DebounceTextBox.Text = _working.CompletionDebounceMs.ToString(CultureInfo.InvariantCulture);
             MaxLinesTextBox.Text = _working.MaxCompletionLines.ToString(CultureInfo.InvariantCulture);
+            MaxHistoryMessagesTextBox.Text = _working.MaxHistoryMessages.ToString(CultureInfo.InvariantCulture);
             EnableAutoApplyCheckBox.IsChecked = _working.EnableAgentAutoApply;
             EnableFileLogCheckBox.IsChecked = _working.EnableFileLog;
+            AutoLoadProjectRulesCheckBox.IsChecked = _working.AutoLoadProjectRules;
+            CustomSystemPromptTextBox.Text = _working.CustomSystemPrompt ?? string.Empty;
 
-            RebuildList(_working.ActiveProfileId);
+            if (initialTabIndex >= 0 && initialTabIndex < MainTabControl.Items.Count)
+            {
+                MainTabControl.SelectedIndex = initialTabIndex;
+            }
         }
+
+        // ---------------------- Tab 1: Model Profiles ----------------------
 
         private void RebuildList(string selectId)
         {
@@ -50,12 +89,12 @@ namespace OpenAiStudioVS.Views
                 if (ProfilesListBox.Items.Count > 0)
                 {
                     ProfilesListBox.SelectedIndex = selectIdx;
-                    _selected = ProfilesListBox.SelectedItem as ModelProfile;
-                    PopulateEditor(_selected);
+                    _selectedProfile = ProfilesListBox.SelectedItem as ModelProfile;
+                    PopulateEditor(_selectedProfile);
                 }
                 else
                 {
-                    _selected = null;
+                    _selectedProfile = null;
                 }
             }
             finally
@@ -71,16 +110,16 @@ namespace OpenAiStudioVS.Views
                 return;
             }
 
-            if (_selected != null)
+            if (_selectedProfile != null)
             {
-                SaveEditorIntoProfile(_selected);
+                SaveEditorIntoProfile(_selectedProfile);
                 ProfilesListBox.Items.Refresh();
             }
 
-            _selected = ProfilesListBox.SelectedItem as ModelProfile;
-            if (_selected != null)
+            _selectedProfile = ProfilesListBox.SelectedItem as ModelProfile;
+            if (_selectedProfile != null)
             {
-                PopulateEditor(_selected);
+                PopulateEditor(_selectedProfile);
             }
         }
 
@@ -101,7 +140,7 @@ namespace OpenAiStudioVS.Views
 
             CompletionModeComboBox.SelectedIndex = (int)p.CompletionMode;
             CompletionBaseUrlTextBox.Text = p.CompletionBaseUrl ?? string.Empty;
-            CompletionApiKeyPasswordBox.Password = p.CompletionApiKey ?? string.Empty;
+            SetCurrentCompletionApiKey(p.CompletionApiKey ?? string.Empty);
             CompletionModelComboBox.Text = p.CompletionModel ?? string.Empty;
             MaxCompletionTokensTextBox.Text = p.MaxCompletionTokens.ToString(CultureInfo.InvariantCulture);
         }
@@ -134,7 +173,7 @@ namespace OpenAiStudioVS.Views
                 : CompletionApiMode.OpenAiChatFim;
 
             p.CompletionBaseUrl = (CompletionBaseUrlTextBox.Text ?? string.Empty).Trim();
-            p.CompletionApiKey = CompletionApiKeyPasswordBox.Password ?? string.Empty;
+            p.CompletionApiKey = GetCurrentCompletionApiKey();
             p.CompletionModel = (CompletionModelComboBox.Text ?? string.Empty).Trim();
             if (int.TryParse(MaxCompletionTokensTextBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxComp) && maxComp > 0)
             {
@@ -144,9 +183,9 @@ namespace OpenAiStudioVS.Views
 
         private void OnAddProfileClick(object sender, RoutedEventArgs e)
         {
-            if (_selected != null)
+            if (_selectedProfile != null)
             {
-                SaveEditorIntoProfile(_selected);
+                SaveEditorIntoProfile(_selectedProfile);
             }
 
             var newProfile = new ModelProfile
@@ -163,21 +202,21 @@ namespace OpenAiStudioVS.Views
 
         private void OnDuplicateProfileClick(object sender, RoutedEventArgs e)
         {
-            if (_selected == null)
+            if (_selectedProfile == null)
             {
                 return;
             }
 
-            SaveEditorIntoProfile(_selected);
-            ModelProfile copy = _selected.Clone(true);
-            copy.Name = _selected.Name + " (副本)";
+            SaveEditorIntoProfile(_selectedProfile);
+            ModelProfile copy = _selectedProfile.Clone(true);
+            copy.Name = _selectedProfile.Name + " (副本)";
             _working.Profiles.Add(copy);
             RebuildList(copy.Id);
         }
 
         private void OnDeleteProfileClick(object sender, RoutedEventArgs e)
         {
-            if (_selected == null)
+            if (_selectedProfile == null)
             {
                 return;
             }
@@ -188,15 +227,15 @@ namespace OpenAiStudioVS.Views
                 return;
             }
 
-            _working.Profiles.Remove(_selected);
+            _working.Profiles.Remove(_selectedProfile);
             RebuildList(_working.Profiles[0].Id);
         }
 
         private void OnFetchModelsClick(object sender, RoutedEventArgs e)
         {
-            if (_selected != null)
+            if (_selectedProfile != null)
             {
-                SaveEditorIntoProfile(_selected);
+                SaveEditorIntoProfile(_selectedProfile);
             }
 
             string baseUrl = (BaseUrlTextBox.Text ?? string.Empty).Trim();
@@ -241,32 +280,6 @@ namespace OpenAiStudioVS.Views
             });
         }
 
-        private void OnSaveClick(object sender, RoutedEventArgs e)
-        {
-            if (_selected != null)
-            {
-                SaveEditorIntoProfile(_selected);
-                _working.ActiveProfileId = _selected.Id;
-            }
-
-            _working.EnableAutoCompletion = EnableAutoCompletionCheckBox.IsChecked == true;
-            _working.EnableAgentAutoApply = EnableAutoApplyCheckBox.IsChecked == true;
-            _working.EnableFileLog = EnableFileLogCheckBox.IsChecked == true;
-
-            if (int.TryParse(DebounceTextBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int debounce))
-            {
-                _working.CompletionDebounceMs = debounce;
-            }
-            if (int.TryParse(MaxLinesTextBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxLines))
-            {
-                _working.MaxCompletionLines = maxLines;
-            }
-
-            SettingsStore.Instance.Save(_working);
-            DialogResult = true;
-            Close();
-        }
-
         private void OnShowApiKeyChanged(object sender, RoutedEventArgs e)
         {
             if (ShowApiKeyCheckBox.IsChecked == true)
@@ -283,6 +296,22 @@ namespace OpenAiStudioVS.Views
             }
         }
 
+        private void OnShowCompletionApiKeyChanged(object sender, RoutedEventArgs e)
+        {
+            if (ShowCompletionApiKeyCheckBox.IsChecked == true)
+            {
+                CompletionApiKeyPlainTextBox.Text = CompletionApiKeyPasswordBox.Password;
+                CompletionApiKeyPasswordBox.Visibility = Visibility.Collapsed;
+                CompletionApiKeyPlainTextBox.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                CompletionApiKeyPasswordBox.Password = CompletionApiKeyPlainTextBox.Text;
+                CompletionApiKeyPlainTextBox.Visibility = Visibility.Collapsed;
+                CompletionApiKeyPasswordBox.Visibility = Visibility.Visible;
+            }
+        }
+
         private string GetCurrentApiKey()
         {
             return ShowApiKeyCheckBox.IsChecked == true
@@ -295,6 +324,323 @@ namespace OpenAiStudioVS.Views
             string value = key ?? string.Empty;
             ApiKeyPasswordBox.Password = value;
             ApiKeyPlainTextBox.Text = value;
+        }
+
+        private string GetCurrentCompletionApiKey()
+        {
+            return ShowCompletionApiKeyCheckBox.IsChecked == true
+                ? (CompletionApiKeyPlainTextBox.Text ?? string.Empty)
+                : (CompletionApiKeyPasswordBox.Password ?? string.Empty);
+        }
+
+        private void SetCurrentCompletionApiKey(string key)
+        {
+            string value = key ?? string.Empty;
+            CompletionApiKeyPasswordBox.Password = value;
+            CompletionApiKeyPlainTextBox.Text = value;
+        }
+
+        // ---------------------- Tab 2: Custom Slash Commands ----------------------
+
+        private void RebuildCustomCommandsList(int selectIndex)
+        {
+            _suppressCommandSelectionSave = true;
+            try
+            {
+                CustomCommandsListBox.Items.Clear();
+                for (int i = 0; i < _working.CustomCommands.Count; i++)
+                {
+                    CustomCommandsListBox.Items.Add(_working.CustomCommands[i]);
+                }
+
+                if (CustomCommandsListBox.Items.Count > 0)
+                {
+                    int clamped = Math.Max(0, Math.Min(selectIndex, CustomCommandsListBox.Items.Count - 1));
+                    CustomCommandsListBox.SelectedIndex = clamped;
+                    _selectedCommand = CustomCommandsListBox.SelectedItem as CustomSlashCommand;
+                    SetCommandEditorEnabled(true);
+                    PopulateCommandEditor(_selectedCommand);
+                }
+                else
+                {
+                    _selectedCommand = null;
+                    ClearCommandEditor();
+                    SetCommandEditorEnabled(false);
+                }
+            }
+            finally
+            {
+                _suppressCommandSelectionSave = false;
+            }
+        }
+
+        private void OnCustomCommandSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressCommandSelectionSave)
+            {
+                return;
+            }
+
+            if (_selectedCommand != null)
+            {
+                SaveEditorIntoCommand(_selectedCommand);
+                CustomCommandsListBox.Items.Refresh();
+            }
+
+            _selectedCommand = CustomCommandsListBox.SelectedItem as CustomSlashCommand;
+            if (_selectedCommand != null)
+            {
+                SetCommandEditorEnabled(true);
+                PopulateCommandEditor(_selectedCommand);
+            }
+            else
+            {
+                ClearCommandEditor();
+                SetCommandEditorEnabled(false);
+            }
+        }
+
+        private void SetCommandEditorEnabled(bool enabled)
+        {
+            CommandNameTextBox.IsEnabled = enabled;
+            CommandDescriptionTextBox.IsEnabled = enabled;
+            CommandModeComboBox.IsEnabled = enabled;
+            CommandForceContextCheckBox.IsEnabled = enabled;
+            CommandTemplateTextBox.IsEnabled = enabled;
+        }
+
+        private void ClearCommandEditor()
+        {
+            CommandNameTextBox.Text = string.Empty;
+            CommandDescriptionTextBox.Text = string.Empty;
+            CommandModeComboBox.SelectedIndex = 0;
+            CommandForceContextCheckBox.IsChecked = true;
+            CommandTemplateTextBox.Text = string.Empty;
+        }
+
+        private void PopulateCommandEditor(CustomSlashCommand cmd)
+        {
+            if (cmd == null)
+            {
+                return;
+            }
+
+            CommandNameTextBox.Text = cmd.Command ?? string.Empty;
+            CommandDescriptionTextBox.Text = cmd.Description ?? string.Empty;
+            CommandForceContextCheckBox.IsChecked = cmd.ForceIncludeContext;
+            CommandTemplateTextBox.Text = cmd.PromptTemplate ?? string.Empty;
+
+            string mode = (cmd.PreferredMode ?? string.Empty).Trim().ToLowerInvariant();
+            if (mode == "chat")
+            {
+                CommandModeComboBox.SelectedIndex = 1;
+            }
+            else if (mode == "agent")
+            {
+                CommandModeComboBox.SelectedIndex = 2;
+            }
+            else
+            {
+                CommandModeComboBox.SelectedIndex = 0;
+            }
+        }
+
+        private void SaveEditorIntoCommand(CustomSlashCommand cmd)
+        {
+            if (cmd == null)
+            {
+                return;
+            }
+
+            string normalized = CustomSlashCommand.NormalizeCommandName(CommandNameTextBox.Text);
+            cmd.Command = string.IsNullOrEmpty(normalized) ? (CommandNameTextBox.Text ?? string.Empty).Trim() : normalized;
+            cmd.Description = (CommandDescriptionTextBox.Text ?? string.Empty).Trim();
+            cmd.ForceIncludeContext = CommandForceContextCheckBox.IsChecked == true;
+            cmd.PromptTemplate = CommandTemplateTextBox.Text ?? string.Empty;
+
+            ComboBoxItem modeItem = CommandModeComboBox.SelectedItem as ComboBoxItem;
+            cmd.PreferredMode = modeItem == null ? string.Empty : ((modeItem.Tag as string) ?? string.Empty);
+        }
+
+        private void OnAddCommandClick(object sender, RoutedEventArgs e)
+        {
+            if (_selectedCommand != null)
+            {
+                SaveEditorIntoCommand(_selectedCommand);
+            }
+
+            var newCmd = new CustomSlashCommand
+            {
+                Command = "/custom",
+                Description = "新建自定义指令模板",
+                PromptTemplate = "请根据以下 {{language}} 代码（{{file}}）完成以下任务：{{input}}",
+                ForceIncludeContext = true,
+                PreferredMode = string.Empty
+            };
+            _working.CustomCommands.Add(newCmd);
+            RebuildCustomCommandsList(_working.CustomCommands.Count - 1);
+            CommandNameTextBox.Focus();
+            CommandNameTextBox.SelectAll();
+        }
+
+        private void OnDuplicateCommandClick(object sender, RoutedEventArgs e)
+        {
+            if (_selectedCommand == null)
+            {
+                return;
+            }
+
+            SaveEditorIntoCommand(_selectedCommand);
+            CustomSlashCommand copy = _selectedCommand.Clone(true);
+            copy.Command = (copy.Command ?? "/custom") + "2";
+            copy.Description = (copy.Description ?? string.Empty) + " (副本)";
+            _working.CustomCommands.Add(copy);
+            RebuildCustomCommandsList(_working.CustomCommands.Count - 1);
+        }
+
+        private void OnDeleteCommandClick(object sender, RoutedEventArgs e)
+        {
+            if (_selectedCommand == null)
+            {
+                return;
+            }
+
+            int idx = _working.CustomCommands.IndexOf(_selectedCommand);
+            _working.CustomCommands.Remove(_selectedCommand);
+            RebuildCustomCommandsList(Math.Max(0, idx - 1));
+        }
+
+        private void OnResetCommandsClick(object sender, RoutedEventArgs e)
+        {
+            _working.CustomCommands = PluginSettings.CreateDefaultCustomCommands();
+            RebuildCustomCommandsList(0);
+            StatusTextBlock.Text = "已恢复示例自定义 Slash 指令（点击“保存并应用”生效）。";
+        }
+
+        // ---------------------- Tab 3: Shortcuts ----------------------
+
+        private void PopulateShortcuts(ShortcutSettings s)
+        {
+            ShortcutSettings safe = s ?? ShortcutSettings.CreateDefault();
+            SendWithCtrlEnterCheckBox.IsChecked = safe.SendWithCtrlEnter;
+            EnableTabAcceptCheckBox.IsChecked = safe.EnableTabAcceptCompletion;
+            EnableWordAcceptCheckBox.IsChecked = safe.EnableWordAcceptCompletion;
+
+            ShortcutNewSessionTextBox.Text = safe.NewSessionShortcut ?? string.Empty;
+            ShortcutToggleHistoryTextBox.Text = safe.ToggleHistoryShortcut ?? string.Empty;
+            ShortcutExportMdTextBox.Text = safe.ExportMarkdownShortcut ?? string.Empty;
+            ShortcutSwitchModeTextBox.Text = safe.SwitchModeShortcut ?? string.Empty;
+            ShortcutFocusInputTextBox.Text = safe.FocusInputShortcut ?? string.Empty;
+            ShortcutClearSessionTextBox.Text = safe.ClearSessionShortcut ?? string.Empty;
+            ShortcutOpenSettingsTextBox.Text = safe.OpenSettingsShortcut ?? string.Empty;
+        }
+
+        private void SaveShortcutsIntoWorking()
+        {
+            var s = new ShortcutSettings
+            {
+                SendWithCtrlEnter = SendWithCtrlEnterCheckBox.IsChecked == true,
+                EnableTabAcceptCompletion = EnableTabAcceptCheckBox.IsChecked == true,
+                EnableWordAcceptCompletion = EnableWordAcceptCheckBox.IsChecked == true,
+                NewSessionShortcut = (ShortcutNewSessionTextBox.Text ?? string.Empty).Trim(),
+                ToggleHistoryShortcut = (ShortcutToggleHistoryTextBox.Text ?? string.Empty).Trim(),
+                ExportMarkdownShortcut = (ShortcutExportMdTextBox.Text ?? string.Empty).Trim(),
+                SwitchModeShortcut = (ShortcutSwitchModeTextBox.Text ?? string.Empty).Trim(),
+                FocusInputShortcut = (ShortcutFocusInputTextBox.Text ?? string.Empty).Trim(),
+                ClearSessionShortcut = (ShortcutClearSessionTextBox.Text ?? string.Empty).Trim(),
+                OpenSettingsShortcut = (ShortcutOpenSettingsTextBox.Text ?? string.Empty).Trim()
+            };
+            _working.Shortcuts = s;
+        }
+
+        private void OnShortcutCapturePreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            TextBox box = sender as TextBox;
+            if (box == null)
+            {
+                return;
+            }
+
+            Key actualKey = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (actualKey == Key.Tab)
+            {
+                return;
+            }
+
+            e.Handled = true;
+
+            if ((actualKey == Key.Back || actualKey == Key.Delete) && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                box.Text = string.Empty;
+                return;
+            }
+
+            string formatted = ShortcutHelper.FormatKeyGesture(Keyboard.Modifiers, actualKey);
+            if (!string.IsNullOrEmpty(formatted))
+            {
+                box.Text = formatted;
+            }
+        }
+
+        private void OnResetShortcutsClick(object sender, RoutedEventArgs e)
+        {
+            PopulateShortcuts(ShortcutSettings.CreateDefault());
+            StatusTextBlock.Text = "已恢复默认快捷键（点击“保存并应用”生效）。";
+        }
+
+        private void OnOpenVsKeyboardSettingsClick(object sender, RoutedEventArgs e)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            bool ok = EditorService.OpenVsKeyboardOptionsOnUIThread();
+            if (!ok)
+            {
+                StatusTextBlock.Text = "无法自动打开，请手动进入：工具 → 选项 → 环境 → 键盘。";
+            }
+            else
+            {
+                StatusTextBlock.Text = "已打开 Visual Studio 选项窗口（搜索 OpenAiStudioVS 即可自定义全局快捷键）。";
+            }
+        }
+
+        // ---------------------- Save / Cancel ----------------------
+
+        private void OnSaveClick(object sender, RoutedEventArgs e)
+        {
+            if (_selectedProfile != null)
+            {
+                SaveEditorIntoProfile(_selectedProfile);
+                _working.ActiveProfileId = _selectedProfile.Id;
+            }
+
+            if (_selectedCommand != null)
+            {
+                SaveEditorIntoCommand(_selectedCommand);
+            }
+
+            SaveShortcutsIntoWorking();
+
+            _working.EnableAutoCompletion = EnableAutoCompletionCheckBox.IsChecked == true;
+            _working.EnableAgentAutoApply = EnableAutoApplyCheckBox.IsChecked == true;
+            _working.EnableFileLog = EnableFileLogCheckBox.IsChecked == true;
+            _working.AutoLoadProjectRules = AutoLoadProjectRulesCheckBox.IsChecked == true;
+            _working.CustomSystemPrompt = (CustomSystemPromptTextBox.Text ?? string.Empty).Trim();
+
+            if (int.TryParse(DebounceTextBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int debounce))
+            {
+                _working.CompletionDebounceMs = debounce;
+            }
+            if (int.TryParse(MaxLinesTextBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxLines))
+            {
+                _working.MaxCompletionLines = maxLines;
+            }
+            if (int.TryParse(MaxHistoryMessagesTextBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxHistory) && maxHistory >= 0)
+            {
+                _working.MaxHistoryMessages = maxHistory;
+            }
+
+            SettingsStore.Instance.Save(_working);
+            DialogResult = true;
+            Close();
         }
 
         private void OnCancelClick(object sender, RoutedEventArgs e)

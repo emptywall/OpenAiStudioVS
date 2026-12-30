@@ -110,7 +110,23 @@ namespace OpenAiStudioVS.Services
                     ["path"] = Prop("string", "相对解决方案根目录的文件路径。"),
                     ["content"] = Prop("string", "要写入的完整文件内容。"),
                     ["explanation"] = Prop("string", "本次写入的简短中文说明。")
-                }, "path", "content")
+                }, "path", "content"),
+                MakeTool("get_errors", "读取当前 Visual Studio 错误列表中的编译错误与警告。", new JObject
+                {
+                    ["include_warnings"] = Prop("boolean", "是否包含警告和消息，默认 true。"),
+                    ["max_results"] = Prop("integer", "最大返回条数，默认 40。")
+                }),
+                MakeTool("git_status", "只读查看当前工作区的 git status --short --branch。", new JObject()),
+                MakeTool("git_diff", "只读查看当前工作区的 git diff（支持暂存区或指定路径）。", new JObject
+                {
+                    ["staged"] = Prop("boolean", "是否查看已暂存变更 (git diff --cached)，默认 false。"),
+                    ["path"] = Prop("string", "可选：相对路径筛选。")
+                }),
+                MakeTool("open_file", "在 Visual Studio 编辑器中打开指定工作区文件，并可跳转到指定行。", new JObject
+                {
+                    ["path"] = Prop("string", "相对解决方案根目录的文件路径。"),
+                    ["line"] = Prop("integer", "可选：要定位的行号（从 1 开始）。")
+                }, "path")
             };
         }
 
@@ -154,6 +170,18 @@ namespace OpenAiStudioVS.Services
 
                     case "write_file":
                         return await ExecuteWriteFileAsync(args).ConfigureAwait(false);
+
+                    case "get_errors":
+                        return await ExecuteGetErrorsAsync(args).ConfigureAwait(false);
+
+                    case "git_status":
+                        return await ExecuteGitStatusAsync().ConfigureAwait(false);
+
+                    case "git_diff":
+                        return await ExecuteGitDiffAsync(args).ConfigureAwait(false);
+
+                    case "open_file":
+                        return await ExecuteOpenFileAsync(args).ConfigureAwait(false);
 
                     default:
                         return ErrorJson("未知工具: " + toolCall.Name);
@@ -431,6 +459,94 @@ namespace OpenAiStudioVS.Services
                 ["status"] = "pending_user_approval",
                 ["path"] = edit.RelativePath,
                 ["message"] = "已生成文件变更 Diff 卡片，等待用户在界面确认。"
+            }.ToString(Formatting.None);
+        }
+
+        private async Task<string> ExecuteGetErrorsAsync(JObject args)
+        {
+            bool includeWarnings = args["include_warnings"] == null || args["include_warnings"].Value<bool>();
+            int maxResults = args["max_results"] == null ? 40 : Math.Max(1, Math.Min(150, args["max_results"].Value<int>()));
+            List<VsErrorItemInfo> items = await EditorService.GetErrorListItemsAsync(maxResults, includeWarnings).ConfigureAwait(false);
+
+            var arr = new JArray();
+            for (int i = 0; i < items.Count; i++)
+            {
+                VsErrorItemInfo item = items[i];
+                arr.Add(new JObject
+                {
+                    ["severity"] = item.Severity,
+                    ["project"] = item.Project,
+                    ["path"] = item.RelativePath,
+                    ["line"] = item.Line,
+                    ["column"] = item.Column,
+                    ["description"] = item.Description
+                });
+            }
+
+            return new JObject
+            {
+                ["ok"] = true,
+                ["count"] = arr.Count,
+                ["items"] = arr
+            }.ToString(Formatting.None);
+        }
+
+        private async Task<string> ExecuteGitStatusAsync()
+        {
+            GitCommandResult result = await GitService.GetStatusAsync(_solutionRoot).ConfigureAwait(false);
+            if (!result.Ok)
+            {
+                return ErrorJson(string.IsNullOrWhiteSpace(result.Error) ? "git status 执行失败。" : result.Error.Trim());
+            }
+
+            return new JObject
+            {
+                ["ok"] = true,
+                ["status"] = result.Output.TrimEnd()
+            }.ToString(Formatting.None);
+        }
+
+        private async Task<string> ExecuteGitDiffAsync(JObject args)
+        {
+            bool staged = args["staged"] != null && args["staged"].Value<bool>();
+            string pathFilter = (string)args["path"] ?? string.Empty;
+            if (!string.IsNullOrWhiteSpace(pathFilter))
+            {
+                // Validate that path stays inside workspace root.
+                string resolved = ResolveSafePath(pathFilter);
+                pathFilter = EditorService.GetRelativePath(_solutionRoot, resolved).Replace('\\', '/');
+            }
+
+            GitCommandResult result = await GitService.GetDiffAsync(_solutionRoot, staged, pathFilter, 16000).ConfigureAwait(false);
+            if (!result.Ok)
+            {
+                return ErrorJson(string.IsNullOrWhiteSpace(result.Error) ? "git diff 执行失败。" : result.Error.Trim());
+            }
+
+            return new JObject
+            {
+                ["ok"] = true,
+                ["staged"] = staged,
+                ["diff"] = result.Output.TrimEnd()
+            }.ToString(Formatting.None);
+        }
+
+        private async Task<string> ExecuteOpenFileAsync(JObject args)
+        {
+            string relPath = (string)args["path"] ?? string.Empty;
+            int line = args["line"] == null ? 0 : Math.Max(0, args["line"].Value<int>());
+            string fullPath = ResolveSafePath(relPath);
+            if (!File.Exists(fullPath))
+            {
+                return ErrorJson("文件不存在: " + relPath);
+            }
+
+            bool ok = await EditorService.OpenFileAtLineAsync(fullPath, line).ConfigureAwait(false);
+            return new JObject
+            {
+                ["ok"] = ok,
+                ["path"] = EditorService.GetRelativePath(_solutionRoot, fullPath),
+                ["line"] = line
             }.ToString(Formatting.None);
         }
 

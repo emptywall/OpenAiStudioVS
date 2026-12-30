@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -94,6 +95,46 @@ namespace OpenAiStudioVS.Settings
             {
                 normalized.ChatTimeoutSeconds = 15;
             }
+            if (normalized.MaxHistoryMessages < 0)
+            {
+                normalized.MaxHistoryMessages = 0;
+            }
+            if (normalized.Shortcuts == null)
+            {
+                normalized.Shortcuts = ShortcutSettings.CreateDefault();
+            }
+
+            var cleanedCommands = new List<CustomSlashCommand>();
+            if (normalized.CustomCommands != null)
+            {
+                foreach (CustomSlashCommand cmd in normalized.CustomCommands)
+                {
+                    if (cmd == null)
+                    {
+                        continue;
+                    }
+                    string normalizedName = CustomSlashCommand.NormalizeCommandName(cmd.Command);
+                    if (string.IsNullOrEmpty(normalizedName))
+                    {
+                        continue;
+                    }
+                    CustomSlashCommand copy = cmd.Clone(false);
+                    if (string.IsNullOrWhiteSpace(copy.Id))
+                    {
+                        copy.Id = Guid.NewGuid().ToString("N");
+                    }
+                    copy.Command = normalizedName;
+                    copy.Description = (copy.Description ?? string.Empty).Trim();
+                    copy.PromptTemplate = copy.PromptTemplate ?? string.Empty;
+                    copy.PreferredMode = (copy.PreferredMode ?? string.Empty).Trim().ToLowerInvariant();
+                    if (copy.PreferredMode != "chat" && copy.PreferredMode != "agent")
+                    {
+                        copy.PreferredMode = string.Empty;
+                    }
+                    cleanedCommands.Add(copy);
+                }
+            }
+            normalized.CustomCommands = cleanedCommands;
 
             ModelProfile active = normalized.GetActiveProfile();
             if (active != null)
@@ -183,6 +224,19 @@ namespace OpenAiStudioVS.Settings
                     {
                         // Non-fatal; keep loaded in-memory keys.
                     }
+                }
+
+                if (loaded.Shortcuts == null)
+                {
+                    loaded.Shortcuts = ShortcutSettings.CreateDefault();
+                }
+                if (loaded.CustomCommands == null)
+                {
+                    loaded.CustomCommands = PluginSettings.CreateDefaultCustomCommands();
+                }
+                if (loaded.MaxHistoryMessages < 0)
+                {
+                    loaded.MaxHistoryMessages = 0;
                 }
 
                 return loaded;

@@ -293,6 +293,182 @@ namespace OpenAiStudioVS.Services
             }
         }
 
+        public static string ExportToMarkdown(ChatSessionRecord session)
+        {
+            if (session == null)
+            {
+                return string.Empty;
+            }
+
+            string title = string.IsNullOrWhiteSpace(session.Title) ? "新会话" : session.Title.Trim();
+            string modeLabel = string.Equals(session.Mode, "agent", StringComparison.OrdinalIgnoreCase)
+                ? "智能体 (Agent)"
+                : "对话 (Chat)";
+            int msgCount = session.Messages == null ? 0 : session.Messages.Count;
+
+            var sb = new StringBuilder();
+            sb.AppendLine("# " + title);
+            sb.AppendLine();
+            sb.AppendLine("| 属性 | 值 |");
+            sb.AppendLine("| --- | --- |");
+            sb.AppendLine("| 创建时间 | " + session.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") + " |");
+            sb.AppendLine("| 更新时间 | " + session.UpdatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") + " |");
+            sb.AppendLine("| 工作区 | `" + (string.IsNullOrWhiteSpace(session.SolutionKey) ? "(global)" : session.SolutionKey) + "` |");
+            sb.AppendLine("| 模式 | " + modeLabel + " |");
+            sb.AppendLine("| 消息数 | " + msgCount + " |");
+            sb.AppendLine();
+            sb.AppendLine("---");
+            sb.AppendLine();
+
+            if (session.Messages == null || session.Messages.Count == 0)
+            {
+                sb.AppendLine("*(当前会话暂无消息)*");
+                return sb.ToString();
+            }
+
+            for (int i = 0; i < session.Messages.Count; i++)
+            {
+                ChatMessage msg = session.Messages[i];
+                if (msg == null)
+                {
+                    continue;
+                }
+
+                if (string.Equals(msg.Role, "user", StringComparison.OrdinalIgnoreCase))
+                {
+                    sb.AppendLine("## 用户");
+                    sb.AppendLine();
+                    if (!string.IsNullOrWhiteSpace(msg.ContextBadge))
+                    {
+                        sb.AppendLine("> 上下文：" + msg.ContextBadge);
+                        sb.AppendLine();
+                    }
+                    string text = string.IsNullOrWhiteSpace(msg.DisplayText) ? msg.Content : msg.DisplayText;
+                    sb.AppendLine(text ?? string.Empty);
+                    sb.AppendLine();
+                }
+                else if (string.Equals(msg.Role, "assistant", StringComparison.OrdinalIgnoreCase))
+                {
+                    string model = string.IsNullOrWhiteSpace(msg.ModelName) ? "AI" : msg.ModelName;
+                    sb.AppendLine("## AI (" + model + ")");
+                    sb.AppendLine();
+                    if (!string.IsNullOrWhiteSpace(msg.ReasoningContent))
+                    {
+                        sb.AppendLine("<details><summary>思考过程</summary>");
+                        sb.AppendLine();
+                        sb.AppendLine(msg.ReasoningContent.TrimEnd());
+                        sb.AppendLine();
+                        sb.AppendLine("</details>");
+                        sb.AppendLine();
+                    }
+                    if (!string.IsNullOrEmpty(msg.Content))
+                    {
+                        sb.AppendLine(msg.Content.TrimEnd());
+                        sb.AppendLine();
+                    }
+                    else if (msg.ToolCalls != null && msg.ToolCalls.Count > 0)
+                    {
+                        sb.AppendLine("*(发起了 " + msg.ToolCalls.Count + " 次工具调用)*");
+                        sb.AppendLine();
+                    }
+                }
+                else if (string.Equals(msg.Role, "tool", StringComparison.OrdinalIgnoreCase))
+                {
+                    string toolName = string.IsNullOrWhiteSpace(msg.Name) ? "tool" : msg.Name;
+                    sb.AppendLine("<details><summary>工具调用: " + toolName + "</summary>");
+                    sb.AppendLine();
+                    sb.AppendLine("```json");
+                    sb.AppendLine((msg.Content ?? string.Empty).TrimEnd());
+                    sb.AppendLine("```");
+                    sb.AppendLine();
+                    sb.AppendLine("</details>");
+                    sb.AppendLine();
+                }
+            }
+
+            return sb.ToString();
+        }
+
+        public static string BuildSafeMarkdownFileName(string title)
+        {
+            string raw = string.IsNullOrWhiteSpace(title) ? "chat-session" : title.Trim();
+            char[] invalid = Path.GetInvalidFileNameChars();
+            var sb = new StringBuilder(raw.Length);
+            for (int i = 0; i < raw.Length && sb.Length < 50; i++)
+            {
+                char c = raw[i];
+                bool isInvalid = c == '\r' || c == '\n';
+                if (!isInvalid)
+                {
+                    for (int j = 0; j < invalid.Length; j++)
+                    {
+                        if (invalid[j] == c)
+                        {
+                            isInvalid = true;
+                            break;
+                        }
+                    }
+                }
+                sb.Append(isInvalid ? '_' : c);
+            }
+
+            string safe = sb.ToString().Trim(' ', '.', '_');
+            if (string.IsNullOrEmpty(safe))
+            {
+                safe = "chat-session";
+            }
+
+            return safe + "-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".md";
+        }
+
+        public static int EstimateTokens(IList<ChatMessage> messages)
+        {
+            if (messages == null || messages.Count == 0)
+            {
+                return 0;
+            }
+
+            int total = 0;
+            for (int i = 0; i < messages.Count; i++)
+            {
+                ChatMessage msg = messages[i];
+                if (msg == null)
+                {
+                    continue;
+                }
+
+                total += 6;
+                total += EstimateStringTokens(msg.Content);
+                total += EstimateStringTokens(msg.ReasoningContent);
+            }
+
+            return total;
+        }
+
+        private static int EstimateStringTokens(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return 0;
+            }
+
+            int ascii = 0;
+            int nonAscii = 0;
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (text[i] < 128)
+                {
+                    ascii++;
+                }
+                else
+                {
+                    nonAscii++;
+                }
+            }
+
+            return (ascii / 4) + ((nonAscii * 2) / 3);
+        }
+
         private string ReadLastActiveIdUnsafe()
         {
             try

@@ -1,13 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Text.Editor;
+using Microsoft.Win32;
 using Newtonsoft.Json.Linq;
 using OpenAiStudioVS.Completion;
 using OpenAiStudioVS.Infrastructure;
@@ -50,6 +53,7 @@ namespace OpenAiStudioVS.ToolWindows
             InitializeComponent();
             RefreshProfilesCombo();
             UpdateModeUi();
+            UpdateShortcutHints();
 
             ModelProfile active = SettingsStore.Instance.GetActiveProfile();
             _currentSession = ChatSessionStore.Instance.CreateNewSession(
@@ -57,6 +61,7 @@ namespace OpenAiStudioVS.ToolWindows
                 GetCurrentModeTag(),
                 active == null ? string.Empty : active.Id);
             UpdateSessionHeaderUi();
+            UpdateTokenEstimateUi();
             AppendWelcomeCard();
         }
 
@@ -68,6 +73,7 @@ namespace OpenAiStudioVS.ToolWindows
                 _eventsHooked = true;
             }
             RefreshProfilesCombo();
+            UpdateShortcutHints();
             if (!_sessionInitialized)
             {
                 _sessionInitialized = true;
@@ -90,7 +96,98 @@ namespace OpenAiStudioVS.ToolWindows
 
         private void OnSettingsChanged(object sender, EventArgs e)
         {
-            _ = Dispatcher.BeginInvoke(new Action(RefreshProfilesCombo));
+            _ = Dispatcher.BeginInvoke(new Action(() =>
+            {
+                RefreshProfilesCombo();
+                UpdateShortcutHints();
+            }));
+        }
+
+        private void UpdateShortcutHints()
+        {
+            ShortcutSettings s = SettingsStore.Instance.Current.Shortcuts ?? ShortcutSettings.CreateDefault();
+            if (PromptTextBox != null)
+            {
+                PromptTextBox.ToolTip = s.SendWithCtrlEnter
+                    ? "输入 / 查看指令，输入 @ 引用文件/错误列表/Git；Ctrl+Enter 发送，Enter 换行"
+                    : "输入 / 查看指令，输入 @ 引用文件/错误列表/Git；Enter 发送，Shift+Enter 换行";
+            }
+            if (NewChatButton != null)
+            {
+                NewChatButton.ToolTip = "新建会话（/new" + FormatShortcutTipSuffix(s.NewSessionShortcut) + "）";
+            }
+            if (HistoryToggleButton != null)
+            {
+                HistoryToggleButton.ToolTip = "展开/收起历史会话列表（/history" + FormatShortcutTipSuffix(s.ToggleHistoryShortcut) + "）";
+            }
+            if (ExportSessionButton != null)
+            {
+                ExportSessionButton.ToolTip = "导出当前会话为 Markdown 文件（/export" + FormatShortcutTipSuffix(s.ExportMarkdownShortcut) + "）";
+            }
+            if (SettingsButton != null)
+            {
+                SettingsButton.ToolTip = "打开模型、自定义指令、快捷键与规则设置（/settings" + FormatShortcutTipSuffix(s.OpenSettingsShortcut) + "）";
+            }
+        }
+
+        private static string FormatShortcutTipSuffix(string gesture)
+        {
+            return string.IsNullOrWhiteSpace(gesture) ? string.Empty : (" · " + gesture);
+        }
+
+        private void OnControlPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            // Do not intercept shortcuts while inline renaming or searching history.
+            if ((RenameInputTextBox != null && RenameInputTextBox.IsFocused) ||
+                (HistorySearchTextBox != null && HistorySearchTextBox.IsFocused))
+            {
+                return;
+            }
+
+            ShortcutSettings s = SettingsStore.Instance.Current.Shortcuts;
+            if (s == null)
+            {
+                return;
+            }
+
+            if (ShortcutHelper.Matches(e, s.NewSessionShortcut))
+            {
+                e.Handled = true;
+                StartNewSessionInternal();
+            }
+            else if (ShortcutHelper.Matches(e, s.ToggleHistoryShortcut))
+            {
+                e.Handled = true;
+                OnHistoryToggleClick(this, new RoutedEventArgs());
+            }
+            else if (ShortcutHelper.Matches(e, s.ExportMarkdownShortcut))
+            {
+                e.Handled = true;
+                OnExportSessionClick(this, new RoutedEventArgs());
+            }
+            else if (ShortcutHelper.Matches(e, s.SwitchModeShortcut))
+            {
+                e.Handled = true;
+                string nextMode = IsAgentMode() ? "chat" : "agent";
+                SetModeCombo(nextMode);
+                StatusTextBlock.Text = "已切换到：" + (nextMode == "agent" ? "智能体 Agent" : "对话 Chat");
+            }
+            else if (ShortcutHelper.Matches(e, s.FocusInputShortcut))
+            {
+                e.Handled = true;
+                PromptTextBox.Focus();
+                PromptTextBox.CaretIndex = (PromptTextBox.Text ?? string.Empty).Length;
+            }
+            else if (ShortcutHelper.Matches(e, s.ClearSessionShortcut))
+            {
+                e.Handled = true;
+                ClearCurrentSessionMessages();
+            }
+            else if (ShortcutHelper.Matches(e, s.OpenSettingsShortcut))
+            {
+                e.Handled = true;
+                OpenSettingsWindow(0);
+            }
         }
 
         private async Task InitializeWorkspaceAndSessionAsync()
@@ -118,6 +215,7 @@ namespace OpenAiStudioVS.ToolWindows
                 }
 
                 UpdateSessionHeaderUi();
+                UpdateTokenEstimateUi();
                 RefreshHistoryCountAndList();
                 WarmSolutionFilesInBackground(true);
             }
@@ -264,7 +362,7 @@ namespace OpenAiStudioVS.ToolWindows
             UpdateModeUi();
         }
 
-        // ---------------------- Multi-Session Management ----------------------
+        // ---------------------- Multi-Session Management & Markdown Export ----------------------
 
         private void OnHistoryToggleClick(object sender, RoutedEventArgs e)
         {
@@ -367,9 +465,113 @@ namespace OpenAiStudioVS.ToolWindows
             RenderSessionToUi(_currentSession);
             ChatSessionStore.Instance.SetLastActiveSessionId(loaded.Id);
             UpdateSessionHeaderUi();
+            UpdateTokenEstimateUi();
             HistoryPanelBorder.Visibility = Visibility.Collapsed;
             InlineRenamePanel.Visibility = Visibility.Collapsed;
             StatusTextBlock.Text = "已切换至会话：" + loaded.Title;
+        }
+
+        private void OnExportSessionClick(object sender, RoutedEventArgs e)
+        {
+            ExportSessionToMarkdownFile(BuildSnapshotOfCurrentSession());
+        }
+
+        private void OnCopySessionMdClick(object sender, RoutedEventArgs e)
+        {
+            CopySessionMarkdownToClipboard(BuildSnapshotOfCurrentSession());
+        }
+
+        private void OnHistoryExportClick(object sender, RoutedEventArgs e)
+        {
+            ChatSessionSummary selected = SessionsListBox.SelectedItem as ChatSessionSummary;
+            ChatSessionRecord target;
+            if (selected != null && (_currentSession == null || !string.Equals(selected.Id, _currentSession.Id, StringComparison.OrdinalIgnoreCase)))
+            {
+                target = ChatSessionStore.Instance.LoadSession(selected.Id);
+            }
+            else
+            {
+                target = BuildSnapshotOfCurrentSession();
+            }
+
+            ExportSessionToMarkdownFile(target);
+        }
+
+        private ChatSessionRecord BuildSnapshotOfCurrentSession()
+        {
+            if (_currentSession == null)
+            {
+                return null;
+            }
+
+            return new ChatSessionRecord
+            {
+                Id = _currentSession.Id,
+                Title = _currentSession.Title,
+                SolutionKey = _currentSolutionKey,
+                Mode = GetCurrentModeTag(),
+                ProfileId = _currentSession.ProfileId,
+                CreatedAtUtc = _currentSession.CreatedAtUtc,
+                UpdatedAtUtc = DateTime.UtcNow,
+                Messages = new List<ChatMessage>(_history)
+            };
+        }
+
+        private void ExportSessionToMarkdownFile(ChatSessionRecord session)
+        {
+            if (session == null || session.Messages == null || session.Messages.Count == 0)
+            {
+                StatusTextBlock.Text = "当前会话暂无内容可导出。";
+                return;
+            }
+
+            try
+            {
+                var dlg = new SaveFileDialog
+                {
+                    Title = "导出会话为 Markdown",
+                    Filter = "Markdown 文件 (*.md)|*.md|所有文件 (*.*)|*.*",
+                    DefaultExt = ".md",
+                    FileName = ChatSessionStore.BuildSafeMarkdownFileName(session.Title)
+                };
+
+                bool? ok = dlg.ShowDialog(Window.GetWindow(this));
+                if (ok != true || string.IsNullOrWhiteSpace(dlg.FileName))
+                {
+                    return;
+                }
+
+                string markdown = ChatSessionStore.ExportToMarkdown(session);
+                File.WriteAllText(dlg.FileName, markdown, new UTF8Encoding(false));
+                StatusTextBlock.Text = "已导出 Markdown：" + Path.GetFileName(dlg.FileName);
+                AppendInfoCard("已将当前会话导出至：\n" + dlg.FileName);
+            }
+            catch (Exception ex)
+            {
+                OutputLogger.Error("Export", "Failed to export session to Markdown.", ex);
+                AppendErrorCard("导出 Markdown 失败：" + ex.Message);
+            }
+        }
+
+        private void CopySessionMarkdownToClipboard(ChatSessionRecord session)
+        {
+            if (session == null || session.Messages == null || session.Messages.Count == 0)
+            {
+                StatusTextBlock.Text = "当前会话暂无内容可复制。";
+                return;
+            }
+
+            try
+            {
+                string markdown = ChatSessionStore.ExportToMarkdown(session);
+                Clipboard.SetText(markdown);
+                StatusTextBlock.Text = "已复制会话 Markdown 到剪贴板";
+            }
+            catch (Exception ex)
+            {
+                OutputLogger.Error("Export", "Failed to copy Markdown to clipboard.", ex);
+                StatusTextBlock.Text = "复制失败：" + ex.Message;
+            }
         }
 
         private void OnRenameSessionClick(object sender, RoutedEventArgs e)
@@ -489,10 +691,34 @@ namespace OpenAiStudioVS.ToolWindows
                 active == null ? string.Empty : active.Id);
             ChatSessionStore.Instance.SetLastActiveSessionId(string.Empty);
             UpdateSessionHeaderUi();
+            UpdateTokenEstimateUi();
             MessagesPanel.Children.Clear();
             AppendWelcomeCard();
             RefreshHistoryCountAndList();
             StatusTextBlock.Text = "已开始新会话";
+        }
+
+        private void ClearCurrentSessionMessages()
+        {
+            if (_isBusy)
+            {
+                CancelActiveRequest();
+            }
+
+            _history.Clear();
+            MessagesPanel.Children.Clear();
+            AppendWelcomeCard();
+            if (_currentSession != null)
+            {
+                _currentSession.Messages.Clear();
+                if (ChatSessionStore.Instance.LoadSession(_currentSession.Id) != null)
+                {
+                    ChatSessionStore.Instance.SaveSession(_currentSession);
+                }
+            }
+            UpdateTokenEstimateUi();
+            RefreshHistoryCountAndList();
+            StatusTextBlock.Text = "已清空当前会话";
         }
 
         private void PersistCurrentSession()
@@ -509,6 +735,7 @@ namespace OpenAiStudioVS.ToolWindows
             _currentSession.Messages = new List<ChatMessage>(_history);
             ChatSessionStore.Instance.SaveSession(_currentSession);
             UpdateSessionHeaderUi();
+            UpdateTokenEstimateUi();
             RefreshHistoryCountAndList();
         }
 
@@ -521,6 +748,20 @@ namespace OpenAiStudioVS.ToolWindows
                     : _currentSession.Title;
                 SessionTitleTextBlock.Text = "会话：" + title;
             }
+        }
+
+        private void UpdateTokenEstimateUi()
+        {
+            if (TokenEstimateTextBlock == null)
+            {
+                return;
+            }
+
+            int tokens = ChatSessionStore.EstimateTokens(_history);
+            string formatted = tokens >= 1000
+                ? string.Format("~{0:0.#}k tokens", tokens / 1000.0)
+                : ("~" + tokens + " tokens");
+            TokenEstimateTextBlock.Text = _history.Count > 0 ? (formatted + " · " + _history.Count + "条") : formatted;
         }
 
         private void RenderSessionToUi(ChatSessionRecord session)
@@ -543,13 +784,13 @@ namespace OpenAiStudioVS.ToolWindows
                 if (string.Equals(msg.Role, "user", StringComparison.OrdinalIgnoreCase))
                 {
                     string display = string.IsNullOrWhiteSpace(msg.DisplayText) ? msg.Content : msg.DisplayText;
-                    AppendUserCard(display, msg.ContextBadge);
+                    AppendUserCard(display, msg.ContextBadge, i);
                 }
                 else if (string.Equals(msg.Role, "assistant", StringComparison.OrdinalIgnoreCase))
                 {
                     string model = string.IsNullOrWhiteSpace(msg.ModelName) ? "AI" : msg.ModelName;
                     AssistantCardRefs card = CreateStreamingAssistantCard(model);
-                    FinalizeAssistantCard(card, msg.ReasoningContent, msg.Content);
+                    FinalizeAssistantCard(card, msg.ReasoningContent, msg.Content, i);
                 }
                 else if (string.Equals(msg.Role, "tool", StringComparison.OrdinalIgnoreCase))
                 {
@@ -573,10 +814,16 @@ namespace OpenAiStudioVS.ToolWindows
 
         private void OnSettingsClick(object sender, RoutedEventArgs e)
         {
-            var window = new SettingsWindow();
+            OpenSettingsWindow(0);
+        }
+
+        private void OpenSettingsWindow(int initialTabIndex)
+        {
+            var window = new SettingsWindow(initialTabIndex);
             window.Owner = Window.GetWindow(this);
             window.ShowDialog();
             RefreshProfilesCombo();
+            UpdateShortcutHints();
         }
 
         // ---------------------- Slash Commands & @ Mentions ----------------------
@@ -607,6 +854,16 @@ namespace OpenAiStudioVS.ToolWindows
         private void OnQuickFixClick(object sender, RoutedEventArgs e)
         {
             InsertAndFocusQuickCommand("/fix ");
+        }
+
+        private void OnQuickFixErrorsClick(object sender, RoutedEventArgs e)
+        {
+            InsertAndFocusQuickCommand("/fix-errors ");
+        }
+
+        private void OnQuickCommitClick(object sender, RoutedEventArgs e)
+        {
+            InsertAndFocusQuickCommand("/commit ");
         }
 
         private void OnQuickRefactorClick(object sender, RoutedEventArgs e)
@@ -660,7 +917,7 @@ namespace OpenAiStudioVS.ToolWindows
                 return;
             }
 
-            // Slash command palette: active when first non-empty line starts with '/' before any newline.
+            // Slash command palette: active when first line starts with '/'.
             string firstLine = text;
             int newlineIdx = text.IndexOf('\n');
             if (newlineIdx >= 0)
@@ -674,7 +931,8 @@ namespace OpenAiStudioVS.ToolWindows
                 if (beforeCaret.IndexOf(' ') < 0 ||
                     beforeCaret.StartsWith("/mode ", StringComparison.OrdinalIgnoreCase))
                 {
-                    List<PromptSuggestionItem> cmds = SlashCommandRegistry.MatchSlashCommands(beforeCaret);
+                    PluginSettings settings = SettingsStore.Instance.Current;
+                    List<PromptSuggestionItem> cmds = SlashCommandRegistry.MatchSlashCommands(beforeCaret, settings.CustomCommands);
                     ShowSuggestions(cmds, 0, beforeCaret.Length, "斜杠指令（↑↓ 选择，Tab 补全，Enter 执行，Esc 关闭）");
                     return;
                 }
@@ -815,12 +1073,22 @@ namespace OpenAiStudioVS.ToolWindows
                 }
             }
 
-            if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
+            ShortcutSettings shortcuts = SettingsStore.Instance.Current.Shortcuts;
+            bool sendWithCtrlEnter = shortcuts != null && shortcuts.SendWithCtrlEnter;
+
+            if (e.Key == Key.Enter)
             {
-                e.Handled = true;
-                if (!_isBusy)
+                bool shouldSend = sendWithCtrlEnter
+                    ? ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+                    : ((Keyboard.Modifiers & ModifierKeys.Shift) == 0);
+
+                if (shouldSend)
                 {
-                    _ = SendCurrentPromptAsync();
+                    e.Handled = true;
+                    if (!_isBusy)
+                    {
+                        _ = SendCurrentPromptAsync();
+                    }
                 }
             }
         }
@@ -846,7 +1114,7 @@ namespace OpenAiStudioVS.ToolWindows
                 CancelActiveRequest();
             }
 
-            await ExecuteConversationTurnAsync(prompt, prompt, docContext, true, false, false, new List<string>());
+            await ExecuteConversationTurnAsync(prompt, prompt, docContext, true, false, false, false, false, new List<string>());
         }
 
         private async Task SendCurrentPromptAsync()
@@ -873,24 +1141,50 @@ namespace OpenAiStudioVS.ToolWindows
                                      rawInput.EndsWith("@file", StringComparison.OrdinalIgnoreCase);
             bool mentionSelection = rawInput.IndexOf("@selection", StringComparison.OrdinalIgnoreCase) >= 0;
             bool mentionWorkspace = rawInput.IndexOf("@workspace", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool mentionErrors = rawInput.IndexOf("@errors", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool mentionGit = rawInput.IndexOf("@git", StringComparison.OrdinalIgnoreCase) >= 0;
             List<string> mentionedFiles = SlashCommandRegistry.ExtractMentionedFilePaths(rawInput);
 
-            // 3. Expand prompt template slash commands (/explain, /fix, /refactor, /tests, /doc, /review).
+            // 3. Expand custom & built-in prompt template slash commands.
+            PluginSettings settings = SettingsStore.Instance.Current;
+            ActiveDocumentContext preCtx = null;
+            if (rawInput.StartsWith("/", StringComparison.Ordinal))
+            {
+                preCtx = await EditorService.GetActiveDocumentContextAsync();
+            }
+
             string wirePrompt = rawInput;
             bool forceIncludeCtx = mentionActiveFile || mentionSelection;
-            if (SlashCommandRegistry.TryExpandPromptCommand(rawInput, out string expanded, out bool cmdForceCtx))
+            if (SlashCommandRegistry.TryExpandPromptCommand(
+                rawInput,
+                settings.CustomCommands,
+                preCtx,
+                out string expanded,
+                out bool cmdForceCtx,
+                out string preferredMode,
+                out bool cmdForceErrors,
+                out bool cmdForceGit))
             {
                 wirePrompt = expanded;
                 forceIncludeCtx = forceIncludeCtx || cmdForceCtx;
+                mentionErrors = mentionErrors || cmdForceErrors;
+                mentionGit = mentionGit || cmdForceGit;
+
+                if (preferredMode == "chat" || preferredMode == "agent")
+                {
+                    SetModeCombo(preferredMode);
+                }
             }
 
             await ExecuteConversationTurnAsync(
                 rawInput,
                 wirePrompt,
-                null,
+                preCtx,
                 forceIncludeCtx,
                 mentionActiveFile,
                 mentionWorkspace,
+                mentionErrors,
+                mentionGit,
                 mentionedFiles);
         }
 
@@ -909,24 +1203,22 @@ namespace OpenAiStudioVS.ToolWindows
             }
             if (lower == "/clear")
             {
-                _history.Clear();
-                MessagesPanel.Children.Clear();
-                AppendWelcomeCard();
-                if (_currentSession != null)
-                {
-                    _currentSession.Messages.Clear();
-                    if (ChatSessionStore.Instance.LoadSession(_currentSession.Id) != null)
-                    {
-                        ChatSessionStore.Instance.SaveSession(_currentSession);
-                    }
-                }
-                RefreshHistoryCountAndList();
-                StatusTextBlock.Text = "已清空当前会话";
+                ClearCurrentSessionMessages();
                 return true;
             }
             if (lower == "/history")
             {
                 OnHistoryToggleClick(this, new RoutedEventArgs());
+                return true;
+            }
+            if (lower == "/export")
+            {
+                OnExportSessionClick(this, new RoutedEventArgs());
+                return true;
+            }
+            if (lower == "/copy")
+            {
+                OnCopySessionMdClick(this, new RoutedEventArgs());
                 return true;
             }
             if (lower == "/mode chat")
@@ -943,7 +1235,55 @@ namespace OpenAiStudioVS.ToolWindows
             }
             if (lower == "/settings")
             {
-                OnSettingsClick(this, new RoutedEventArgs());
+                OpenSettingsWindow(0);
+                return true;
+            }
+            if (lower == "/shortcuts" || lower.StartsWith("/shortcuts ", StringComparison.Ordinal))
+            {
+                if (lower.IndexOf("edit", StringComparison.Ordinal) >= 0)
+                {
+                    OpenSettingsWindow(2);
+                }
+                else
+                {
+                    ShortcutSettings s = SettingsStore.Instance.Current.Shortcuts ?? ShortcutSettings.CreateDefault();
+                    var sb = new StringBuilder();
+                    sb.AppendLine("当前快捷键配置（输入 `/shortcuts edit` 可直接打开编辑页）：");
+                    sb.AppendLine("• 发送消息：" + (s.SendWithCtrlEnter ? "Ctrl+Enter（Enter 换行）" : "Enter（Shift+Enter 换行）"));
+                    sb.AppendLine("• 补全接受：Tab=" + (s.EnableTabAcceptCompletion ? "开启" : "关闭") + " · Ctrl+Right 逐词=" + (s.EnableWordAcceptCompletion ? "开启" : "关闭"));
+                    sb.AppendLine("• 新会话：" + SafeKeyLabel(s.NewSessionShortcut) + " · 历史：" + SafeKeyLabel(s.ToggleHistoryShortcut) + " · 导出 MD：" + SafeKeyLabel(s.ExportMarkdownShortcut));
+                    sb.AppendLine("• 切换模式：" + SafeKeyLabel(s.SwitchModeShortcut) + " · 聚焦输入：" + SafeKeyLabel(s.FocusInputShortcut) + " · 清空：" + SafeKeyLabel(s.ClearSessionShortcut) + " · 设置：" + SafeKeyLabel(s.OpenSettingsShortcut));
+                    sb.AppendLine("• VS 全局：Ctrl+Alt+Y 对话 | Ctrl+Shift+Alt+K 内联修改 | Ctrl+Shift+Alt+L 触发补全");
+                    AppendInfoCard(sb.ToString().TrimEnd());
+                }
+                return true;
+            }
+            if (lower == "/rules")
+            {
+                PluginSettings settings = SettingsStore.Instance.Current;
+                string root = _currentSolutionRoot;
+                if (string.IsNullOrWhiteSpace(root))
+                {
+                    root = await EditorService.GetSolutionRootAsync();
+                    _currentSolutionRoot = root ?? string.Empty;
+                    _currentSolutionKey = ChatSessionStore.NormalizeSolutionKey(_currentSolutionRoot);
+                }
+
+                var sb = new StringBuilder();
+                sb.AppendLine("规则与系统提示词状态：");
+                sb.AppendLine("• 自动加载项目规则文件：" + (settings.AutoLoadProjectRules ? "已开启" : "已关闭"));
+                ProjectRulesResult rule = settings.AutoLoadProjectRules ? ProjectRulesLoader.Load(root) : null;
+                if (rule != null)
+                {
+                    sb.AppendLine("• 已命中项目规则文件：`" + rule.RelativePath + "`（" + rule.Content.Length + " 字符）");
+                }
+                else
+                {
+                    sb.AppendLine("• 当前解决方案根目录未检测到 `.openaistudio.md` / `AGENTS.md` / `CLAUDE.md` / `.cursorrules` / `.github/copilot-instructions.md`");
+                }
+                sb.AppendLine("• 全局自定义系统提示词：" + (string.IsNullOrWhiteSpace(settings.CustomSystemPrompt) ? "(未设置)" : (settings.CustomSystemPrompt.Length + " 字符")));
+                sb.AppendLine("• 历史上下文上限：" + (settings.MaxHistoryMessages == 0 ? "不限制" : (settings.MaxHistoryMessages + " 条")));
+                AppendInfoCard(sb.ToString().TrimEnd());
                 return true;
             }
             if (lower == "/model" || lower.StartsWith("/model ", StringComparison.Ordinal))
@@ -983,11 +1323,17 @@ namespace OpenAiStudioVS.ToolWindows
             }
             if (lower == "/help")
             {
-                AppendInfoCard(SlashCommandRegistry.BuildHelpMarkdown());
+                PluginSettings settings = SettingsStore.Instance.Current;
+                AppendInfoCard(SlashCommandRegistry.BuildHelpMarkdown(settings.CustomCommands, settings.Shortcuts));
                 return true;
             }
 
             return false;
+        }
+
+        private static string SafeKeyLabel(string gesture)
+        {
+            return string.IsNullOrWhiteSpace(gesture) ? "未绑定" : gesture;
         }
 
         private void HandleModelSlashCommand(string rawInput)
@@ -1031,6 +1377,8 @@ namespace OpenAiStudioVS.ToolWindows
             bool forceIncludeCtx,
             bool forceIncludeFile,
             bool includeWorkspace,
+            bool includeErrors,
+            bool includeGit,
             List<string> mentionedFiles)
         {
             PluginSettings settings = SettingsStore.Instance.Current;
@@ -1054,18 +1402,13 @@ namespace OpenAiStudioVS.ToolWindows
                 ActiveFileHintTextBlock.Text = ctx.RelativePath + " (L" + ctx.CaretLine + ")";
             }
 
-            string solutionRoot = _currentSolutionRoot;
-            if (string.IsNullOrWhiteSpace(solutionRoot))
-            {
-                solutionRoot = await EditorService.GetSolutionRootAsync();
-                _currentSolutionRoot = solutionRoot ?? string.Empty;
-                _currentSolutionKey = ChatSessionStore.NormalizeSolutionKey(_currentSolutionRoot);
-            }
-
-            string extraContext = await BuildExtraMentionContextAsync(solutionRoot, includeWorkspace, mentionedFiles);
+            string solutionRoot = await EnsureSolutionRootAsync();
+            string extraContext = await BuildExtraMentionContextAsync(solutionRoot, includeWorkspace, includeErrors, includeGit, mentionedFiles);
             string wireContent = BuildUserMessageWithContext(promptText, ctx, includeFile, includeSelection, extraContext);
-            string badge = BuildContextBadge(ctx, includeFile, includeSelection, includeWorkspace, mentionedFiles);
-            AppendUserCard(displayText, badge);
+            string badge = BuildContextBadge(ctx, includeFile, includeSelection, includeWorkspace, includeErrors, includeGit, mentionedFiles);
+
+            int userIdx = _history.Count;
+            AppendUserCard(displayText, badge, userIdx);
 
             _history.Add(new ChatMessage
             {
@@ -1076,6 +1419,66 @@ namespace OpenAiStudioVS.ToolWindows
             });
             PersistCurrentSession();
 
+            await RunModelLoopAsync(profile, settings, solutionRoot);
+        }
+
+        private async Task RegenerateFromAssistantIndexAsync(int assistantHistoryIndex)
+        {
+            if (_isBusy)
+            {
+                return;
+            }
+
+            PluginSettings settings = SettingsStore.Instance.Current;
+            ModelProfile profile = settings.GetActiveProfile();
+            if (profile == null)
+            {
+                AppendErrorCard("未找到可用的模型配置，请先点击“设置”添加模型或第三方网关。");
+                return;
+            }
+
+            int startScan = Math.Min(assistantHistoryIndex - 1, _history.Count - 1);
+            int userIdx = -1;
+            for (int i = startScan; i >= 0; i--)
+            {
+                if (_history[i] != null && string.Equals(_history[i].Role, "user", StringComparison.OrdinalIgnoreCase))
+                {
+                    userIdx = i;
+                    break;
+                }
+            }
+
+            if (userIdx < 0)
+            {
+                StatusTextBlock.Text = "未找到对应的用户提问，无法重新生成。";
+                return;
+            }
+
+            if (_history.Count > userIdx + 1)
+            {
+                _history.RemoveRange(userIdx + 1, _history.Count - (userIdx + 1));
+            }
+
+            PersistCurrentSession();
+            RenderSessionToUi(_currentSession);
+
+            string solutionRoot = await EnsureSolutionRootAsync();
+            await RunModelLoopAsync(profile, settings, solutionRoot);
+        }
+
+        private async Task<string> EnsureSolutionRootAsync()
+        {
+            if (string.IsNullOrWhiteSpace(_currentSolutionRoot))
+            {
+                string root = await EditorService.GetSolutionRootAsync();
+                _currentSolutionRoot = root ?? string.Empty;
+                _currentSolutionKey = ChatSessionStore.NormalizeSolutionKey(_currentSolutionRoot);
+            }
+            return _currentSolutionRoot;
+        }
+
+        private async Task RunModelLoopAsync(ModelProfile profile, PluginSettings settings, string solutionRoot)
+        {
             SetBusy(true);
             _activeCts = new CancellationTokenSource();
             CancellationToken ct = _activeCts.Token;
@@ -1105,7 +1508,7 @@ namespace OpenAiStudioVS.ToolWindows
                         ? ("Agent 正在执行第 " + (step + 1) + " 轮推理...")
                         : ("正在请求 " + profile.ChatModel + "...");
 
-                    List<ChatMessage> requestMessages = BuildRequestMessages(agentMode, solutionRoot);
+                    List<ChatMessage> requestMessages = BuildRequestMessages(agentMode, solutionRoot, settings);
                     AssistantCardRefs card = CreateStreamingAssistantCard(profile.ChatModel);
 
                     var reasoningAcc = new StringBuilder();
@@ -1141,8 +1544,7 @@ namespace OpenAiStudioVS.ToolWindows
                         settings.ChatTimeoutSeconds,
                         ct).ConfigureAwait(true);
 
-                    FinalizeAssistantCard(card, turn.Reasoning, turn.Content);
-
+                    int assistantIdx = _history.Count;
                     _history.Add(new ChatMessage
                     {
                         Role = "assistant",
@@ -1151,6 +1553,9 @@ namespace OpenAiStudioVS.ToolWindows
                         ToolCalls = turn.ToolCalls,
                         ModelName = profile.ChatModel
                     });
+
+                    FinalizeAssistantCard(card, turn.Reasoning, turn.Content, assistantIdx);
+                    UpdateTokenEstimateUi();
 
                     if (!string.IsNullOrEmpty(turn.StreamError))
                     {
@@ -1264,9 +1669,35 @@ namespace OpenAiStudioVS.ToolWindows
         private async Task<string> BuildExtraMentionContextAsync(
             string solutionRoot,
             bool includeWorkspace,
+            bool includeErrors,
+            bool includeGit,
             List<string> mentionedFiles)
         {
             var sb = new StringBuilder();
+
+            if (includeErrors)
+            {
+                List<VsErrorItemInfo> errors = await EditorService.GetErrorListItemsAsync(50, true);
+                if (errors.Count > 0)
+                {
+                    sb.Append(EditorService.FormatErrorItems(errors));
+                }
+                else
+                {
+                    sb.AppendLine("Visual Studio 错误列表：当前无编译错误或警告。");
+                    sb.AppendLine();
+                }
+            }
+
+            if (includeGit && !string.IsNullOrWhiteSpace(solutionRoot))
+            {
+                string gitSummary = await GitService.BuildGitContextSummaryAsync(solutionRoot, 14000);
+                if (!string.IsNullOrEmpty(gitSummary))
+                {
+                    sb.Append(gitSummary);
+                }
+            }
+
             if (includeWorkspace && !string.IsNullOrWhiteSpace(solutionRoot))
             {
                 List<string> files = WorkspaceToolExecutor.ListRelativeFiles(solutionRoot, 200);
@@ -1289,7 +1720,7 @@ namespace OpenAiStudioVS.ToolWindows
                     string fullPath = null;
                     try
                     {
-                        fullPath = System.IO.Path.GetFullPath(System.IO.Path.Combine(solutionRoot, rel));
+                        fullPath = Path.GetFullPath(Path.Combine(solutionRoot, rel));
                     }
                     catch
                     {
@@ -1316,20 +1747,69 @@ namespace OpenAiStudioVS.ToolWindows
             return sb.ToString();
         }
 
-        private List<ChatMessage> BuildRequestMessages(bool agentMode, string solutionRoot)
+        private List<ChatMessage> BuildRequestMessages(bool agentMode, string solutionRoot, PluginSettings settings)
         {
-            string sysPrompt = agentMode
-                ? ("你是嵌入在 Visual Studio 2026 中的专业 AI 编程智能体。当前工作区根目录: " + solutionRoot +
-                   "。\n请使用简体中文回答。修改文件前请先用 read_file 核对精确内容，再用 edit_file 或 write_file 发起修改。" +
-                   "如需新建/修改多个文件，可分步调用工具。给出代码时保持清晰、可直接编译。")
-                : ("你是嵌入在 Visual Studio 2026 中的专业 AI 编程助手。请使用简体中文简洁准确地回答问题。" +
-                   "提供代码片段时请使用带语言标记的 Markdown 代码块（例如 ```csharp）。");
+            var sysSb = new StringBuilder();
+            if (agentMode)
+            {
+                sysSb.Append("你是嵌入在 Visual Studio 2026 中的专业 AI 编程智能体。当前工作区根目录: ")
+                     .Append(solutionRoot)
+                     .Append("。\n请使用简体中文回答。修改文件前请先用 read_file 核对精确内容，再用 edit_file 或 write_file 发起修改。" +
+                             "你也可以使用 get_errors 查看编译错误列表、git_status/git_diff 查看仓库变更、open_file 在编辑器中打开并定位文件。" +
+                             "如需新建/修改多个文件，可分步调用工具。给出代码时保持清晰、可直接编译。");
+            }
+            else
+            {
+                sysSb.Append("你是嵌入在 Visual Studio 2026 中的专业 AI 编程助手。请使用简体中文简洁准确地回答问题。" +
+                             "提供代码片段时请使用带语言标记的 Markdown 代码块（例如 ```csharp）。");
+            }
+
+            if (settings != null && settings.AutoLoadProjectRules)
+            {
+                ProjectRulesResult rules = ProjectRulesLoader.Load(solutionRoot);
+                if (rules != null && !string.IsNullOrWhiteSpace(rules.Content))
+                {
+                    sysSb.Append("\n\n【项目规则（来源：").Append(rules.RelativePath).Append("）】\n");
+                    sysSb.Append(rules.Content);
+                }
+            }
+
+            if (settings != null && !string.IsNullOrWhiteSpace(settings.CustomSystemPrompt))
+            {
+                sysSb.Append("\n\n【用户全局系统指令】\n");
+                sysSb.Append(settings.CustomSystemPrompt.Trim());
+            }
 
             var list = new List<ChatMessage>
             {
-                new ChatMessage { Role = "system", Content = sysPrompt }
+                new ChatMessage { Role = "system", Content = sysSb.ToString() }
             };
-            list.AddRange(_history);
+
+            int startIdx = 0;
+            if (settings != null && settings.MaxHistoryMessages > 0 && _history.Count > settings.MaxHistoryMessages)
+            {
+                startIdx = _history.Count - settings.MaxHistoryMessages;
+                // Align to a user message boundary so tool messages are never orphaned from assistant tool_calls.
+                int aligned = -1;
+                for (int i = startIdx; i < _history.Count; i++)
+                {
+                    if (_history[i] != null && string.Equals(_history[i].Role, "user", StringComparison.OrdinalIgnoreCase))
+                    {
+                        aligned = i;
+                        break;
+                    }
+                }
+                if (aligned >= 0)
+                {
+                    startIdx = aligned;
+                }
+            }
+
+            for (int i = startIdx; i < _history.Count; i++)
+            {
+                list.Add(_history[i]);
+            }
+
             return list;
         }
 
@@ -1381,6 +1861,8 @@ namespace OpenAiStudioVS.ToolWindows
             bool includeFile,
             bool includeSelection,
             bool includeWorkspace,
+            bool includeErrors,
+            bool includeGit,
             List<string> mentionedFiles)
         {
             var parts = new List<string>();
@@ -1394,6 +1876,14 @@ namespace OpenAiStudioVS.ToolWindows
                 {
                     parts.Add("已附带文件 " + ctx.RelativePath);
                 }
+            }
+            if (includeErrors)
+            {
+                parts.Add("@errors");
+            }
+            if (includeGit)
+            {
+                parts.Add("@git");
             }
             if (includeWorkspace)
             {
@@ -1431,11 +1921,11 @@ namespace OpenAiStudioVS.ToolWindows
         {
             var tb = new TextBlock
             {
-                Text = "欢迎使用 OpenAI Studio for Visual Studio。\n" +
-                       "• 点击右上角“历史”查看、搜索、重命名或切换已自动保存的多会话记录。\n" +
-                       "• 输入 `/` 弹出斜杠指令（/new /history /mode agent /explain /fix /refactor /tests /review /help）。\n" +
-                       "• 输入 `@` 引用上下文或模糊匹配工作区文件（@file / @selection / @workspace / @file:路径）。\n" +
-                       "• 快捷键：Ctrl+Alt+Y 对话 | Ctrl+Shift+Alt+K 内联修改 | Ctrl+Shift+Alt+L 触发补全 | Tab 接受灰字。",
+                Text = "欢迎使用 OpenAI Studio for Visual Studio (v" + PackageGuids.ProductVersion + ")。\n" +
+                       "• 多会话管理：点击顶栏“历史”搜索/切换/重命名/导出 Markdown（自动本地持久化）。\n" +
+                       "• `/` 指令与自定义模板：支持内置 /fix-errors /commit /export /shortcuts /rules，可在“设置 → 自定义指令”新增模板。\n" +
+                       "• `@` 上下文引用：@file / @selection / @workspace / @errors / @git / @file:路径。\n" +
+                       "• 全局快捷键：Ctrl+Alt+Y 对话 | Ctrl+Shift+Alt+K 内联修改 | Ctrl+Shift+Alt+L 触发补全 | Tab 接受灰字。",
                 TextWrapping = TextWrapping.Wrap,
                 Opacity = 0.82,
                 LineHeight = 20
@@ -1454,17 +1944,68 @@ namespace OpenAiStudioVS.ToolWindows
             MessagesPanel.Children.Add(border);
         }
 
-        private void AppendUserCard(string text, string contextBadge)
+        private void AppendUserCard(string text, string contextBadge, int historyIndex)
         {
             var stack = new StackPanel();
-            stack.Children.Add(new TextBlock
+            var header = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            DockPanel.SetDock(actions, Dock.Right);
+
+            var copyBtn = MakeSmallButton("复制");
+            copyBtn.FontSize = 10;
+            copyBtn.Padding = new Thickness(5, 1, 5, 1);
+            copyBtn.Click += delegate
+            {
+                Clipboard.SetText(text ?? string.Empty);
+                StatusTextBlock.Text = "已复制提问内容";
+            };
+            actions.Children.Add(copyBtn);
+
+            if (historyIndex >= 0)
+            {
+                var editResendBtn = MakeSmallButton("编辑重发");
+                editResendBtn.FontSize = 10;
+                editResendBtn.Padding = new Thickness(5, 1, 5, 1);
+                editResendBtn.Click += delegate
+                {
+                    if (_isBusy)
+                    {
+                        StatusTextBlock.Text = "请先停止当前生成后再编辑重发。";
+                        return;
+                    }
+                    if (historyIndex >= 0 && historyIndex < _history.Count)
+                    {
+                        _history.RemoveRange(historyIndex, _history.Count - historyIndex);
+                        PersistCurrentSession();
+                        RenderSessionToUi(_currentSession);
+                    }
+                    _suppressSuggestUpdate = true;
+                    try
+                    {
+                        HideSuggestPopup();
+                        PromptTextBox.Text = text ?? string.Empty;
+                        PromptTextBox.CaretIndex = (PromptTextBox.Text ?? string.Empty).Length;
+                    }
+                    finally
+                    {
+                        _suppressSuggestUpdate = false;
+                    }
+                    PromptTextBox.Focus();
+                    StatusTextBlock.Text = "已将消息放回输入框，修改后发送即可。";
+                };
+                actions.Children.Add(editResendBtn);
+            }
+
+            header.Children.Add(actions);
+            header.Children.Add(new TextBlock
             {
                 Text = "你",
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 11,
                 Opacity = 0.75,
-                Margin = new Thickness(0, 0, 0, 3)
+                VerticalAlignment = VerticalAlignment.Center
             });
+            stack.Children.Add(header);
 
             if (!string.IsNullOrEmpty(contextBadge))
             {
@@ -1506,6 +2047,7 @@ namespace OpenAiStudioVS.ToolWindows
             public Expander ReasoningExpander;
             public TextBox ReasoningTextBox;
             public StackPanel BodyPanel;
+            public StackPanel FooterPanel;
             public TextBox StreamingTextBox;
         }
 
@@ -1560,6 +2102,14 @@ namespace OpenAiStudioVS.ToolWindows
             bodyPanel.Children.Add(streamingBox);
             rootStack.Children.Add(bodyPanel);
 
+            var footerPanel = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 4, 0, 0),
+                Visibility = Visibility.Collapsed
+            };
+            rootStack.Children.Add(footerPanel);
+
             var card = new Border
             {
                 Padding = new Thickness(9),
@@ -1579,6 +2129,7 @@ namespace OpenAiStudioVS.ToolWindows
                 ReasoningExpander = reasoningExpander,
                 ReasoningTextBox = reasoningBox,
                 BodyPanel = bodyPanel,
+                FooterPanel = footerPanel,
                 StreamingTextBox = streamingBox
             };
         }
@@ -1597,7 +2148,7 @@ namespace OpenAiStudioVS.ToolWindows
             ScrollToBottom();
         }
 
-        private void FinalizeAssistantCard(AssistantCardRefs card, string reasoning, string content)
+        private void FinalizeAssistantCard(AssistantCardRefs card, string reasoning, string content, int historyIndex)
         {
             if (!string.IsNullOrEmpty(reasoning))
             {
@@ -1640,6 +2191,33 @@ namespace OpenAiStudioVS.ToolWindows
                     }
                 }
             }
+
+            card.FooterPanel.Children.Clear();
+            var copyAllBtn = MakeSmallButton("复制全文");
+            copyAllBtn.FontSize = 10;
+            copyAllBtn.Padding = new Thickness(6, 1, 6, 1);
+            copyAllBtn.Click += delegate
+            {
+                Clipboard.SetText(content ?? string.Empty);
+                StatusTextBlock.Text = "已复制 AI 回复全文";
+            };
+            card.FooterPanel.Children.Add(copyAllBtn);
+
+            if (historyIndex >= 0)
+            {
+                var regenBtn = MakeSmallButton("重新生成");
+                regenBtn.FontSize = 10;
+                regenBtn.Padding = new Thickness(6, 1, 6, 1);
+                regenBtn.Click += delegate
+                {
+                    if (!_isBusy)
+                    {
+                        _ = RegenerateFromAssistantIndexAsync(historyIndex);
+                    }
+                };
+                card.FooterPanel.Children.Add(regenBtn);
+            }
+            card.FooterPanel.Visibility = Visibility.Visible;
 
             ScrollToBottom();
         }
@@ -1870,6 +2448,8 @@ namespace OpenAiStudioVS.ToolWindows
                         false,
                         false,
                         false,
+                        false,
+                        false,
                         new List<string>());
                 }
             };
@@ -1895,6 +2475,8 @@ namespace OpenAiStudioVS.ToolWindows
                         "设为不限制 (0) 并继续",
                         "请从刚才中断的地方继续完成，不要重复已经输出的内容。",
                         null,
+                        false,
+                        false,
                         false,
                         false,
                         false,

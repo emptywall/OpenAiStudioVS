@@ -1,7 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Threading.Tasks;
+using EnvDTE;
+using EnvDTE80;
+using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.ComponentModelHost;
 using Microsoft.VisualStudio.Editor;
 using Microsoft.VisualStudio.Shell;
@@ -325,6 +329,207 @@ namespace OpenAiStudioVS.Services
             {
                 return fullPath;
             }
+        }
+
+        public static async Task<List<VsErrorItemInfo>> GetErrorListItemsAsync(int maxItems = 50, bool includeWarnings = true)
+        {
+            var results = new List<VsErrorItemInfo>();
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            try
+            {
+                DTE2 dte = Package.GetGlobalService(typeof(SDTE)) as DTE2;
+                if (dte == null || dte.ToolWindows == null || dte.ToolWindows.ErrorList == null)
+                {
+                    return results;
+                }
+
+                ErrorItems items = dte.ToolWindows.ErrorList.ErrorItems;
+                if (items == null || items.Count <= 0)
+                {
+                    return results;
+                }
+
+                string root = await GetSolutionRootAsync();
+                int total = items.Count;
+                for (int i = 1; i <= total; i++)
+                {
+                    ErrorItem item = items.Item(i);
+                    if (item == null)
+                    {
+                        continue;
+                    }
+
+                    string severity;
+                    if (item.ErrorLevel == vsBuildErrorLevel.vsBuildErrorLevelHigh)
+                    {
+                        severity = "Error";
+                    }
+                    else if (item.ErrorLevel == vsBuildErrorLevel.vsBuildErrorLevelMedium)
+                    {
+                        if (!includeWarnings)
+                        {
+                            continue;
+                        }
+                        severity = "Warning";
+                    }
+                    else
+                    {
+                        if (!includeWarnings)
+                        {
+                            continue;
+                        }
+                        severity = "Message";
+                    }
+
+                    string filePath = item.FileName ?? string.Empty;
+                    string relPath = !string.IsNullOrEmpty(root) && !string.IsNullOrEmpty(filePath)
+                        ? GetRelativePath(root, filePath)
+                        : (string.IsNullOrEmpty(filePath) ? string.Empty : Path.GetFileName(filePath));
+
+                    results.Add(new VsErrorItemInfo
+                    {
+                        Severity = severity,
+                        FilePath = filePath,
+                        RelativePath = relPath,
+                        Line = item.Line,
+                        Column = item.Column,
+                        Project = item.Project ?? string.Empty,
+                        Description = item.Description ?? string.Empty
+                    });
+                }
+
+                results.Sort((a, b) => GetSeverityRank(a.Severity).CompareTo(GetSeverityRank(b.Severity)));
+                int cap = Math.Max(1, Math.Min(200, maxItems));
+                if (results.Count > cap)
+                {
+                    results.RemoveRange(cap, results.Count - cap);
+                }
+            }
+            catch (Exception ex)
+            {
+                OutputLogger.Error("ErrorList", "Failed to read Visual Studio Error List.", ex);
+            }
+
+            return results;
+        }
+
+        public static string FormatErrorItems(IList<VsErrorItemInfo> items)
+        {
+            if (items == null || items.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            var sb = new StringBuilder();
+            sb.AppendLine("Visual Studio 错误列表（共 " + items.Count + " 项）：");
+            for (int i = 0; i < items.Count; i++)
+            {
+                VsErrorItemInfo item = items[i];
+                if (item == null)
+                {
+                    continue;
+                }
+
+                string loc = string.IsNullOrWhiteSpace(item.RelativePath)
+                    ? string.Empty
+                    : (item.RelativePath.Replace('\\', '/') + (item.Line > 0 ? ("(" + item.Line + (item.Column > 0 ? ("," + item.Column) : string.Empty) + ")") : string.Empty) + ": ");
+                string proj = string.IsNullOrWhiteSpace(item.Project) ? string.Empty : ("{" + item.Project + "} ");
+                sb.AppendLine("- [" + item.Severity + "] " + proj + loc + item.Description);
+            }
+            sb.AppendLine();
+            return sb.ToString();
+        }
+
+        public static async Task<bool> OpenFileAtLineAsync(string fullPath, int oneBasedLine)
+        {
+            if (string.IsNullOrWhiteSpace(fullPath) || !File.Exists(fullPath))
+            {
+                return false;
+            }
+
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            try
+            {
+                VsShellUtilities.OpenDocument(
+                    ServiceProvider.GlobalProvider,
+                    fullPath,
+                    Guid.Empty,
+                    out _,
+                    out _,
+                    out IVsWindowFrame windowFrame);
+
+                if (windowFrame == null)
+                {
+                    return false;
+                }
+
+                ErrorHandler.ThrowOnFailure(windowFrame.Show());
+                if (oneBasedLine > 0)
+                {
+                    IVsTextView textView = VsShellUtilities.GetTextView(windowFrame);
+                    if (textView != null)
+                    {
+                        int lineIndex = Math.Max(0, oneBasedLine - 1);
+                        textView.SetCaretPos(lineIndex, 0);
+                        textView.CenterLines(lineIndex, 1);
+                    }
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                OutputLogger.Error("Editor", "Failed to open file at line: " + fullPath, ex);
+                return false;
+            }
+        }
+
+        public static bool OpenVsKeyboardOptionsOnUIThread()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            try
+            {
+                DTE dte = Package.GetGlobalService(typeof(SDTE)) as DTE;
+                if (dte != null)
+                {
+                    dte.ExecuteCommand("Tools.CustomizeKeyboard", string.Empty);
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                OutputLogger.Warn("Shortcuts", "Tools.CustomizeKeyboard failed, falling back to ToolsOptions: " + ex.Message);
+            }
+
+            try
+            {
+                IVsUIShell uiShell = Package.GetGlobalService(typeof(SVsUIShell)) as IVsUIShell;
+                if (uiShell != null)
+                {
+                    Guid cmdGroup = VSConstants.GUID_VSStandardCommandSet97;
+                    object pvaIn = null;
+                    int hr = uiShell.PostExecCommand(ref cmdGroup, (uint)VSConstants.VSStd97CmdID.ToolsOptions, 0, ref pvaIn);
+                    return ErrorHandler.Succeeded(hr);
+                }
+            }
+            catch (Exception ex)
+            {
+                OutputLogger.Error("Shortcuts", "Failed to open Visual Studio Options dialog.", ex);
+            }
+
+            return false;
+        }
+
+        private static int GetSeverityRank(string severity)
+        {
+            if (string.Equals(severity, "Error", StringComparison.OrdinalIgnoreCase))
+            {
+                return 0;
+            }
+            if (string.Equals(severity, "Warning", StringComparison.OrdinalIgnoreCase))
+            {
+                return 1;
+            }
+            return 2;
         }
 
         internal static IWpfTextView GetActiveWpfTextViewOnUIThread()
