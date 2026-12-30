@@ -34,7 +34,7 @@ namespace OpenAiStudioVS.Settings
         public CompletionApiMode CompletionMode { get; set; } = CompletionApiMode.OpenAiChatFim;
 
         public double Temperature { get; set; } = 0.2;
-        public int MaxChatTokens { get; set; } = 4096;
+        public int MaxChatTokens { get; set; } = 0;
         public int MaxCompletionTokens { get; set; } = 256;
         public string ExtraHeadersJson { get; set; } = string.Empty;
 
@@ -161,7 +161,7 @@ namespace OpenAiStudioVS.Settings
                 CompletionModel = "deepseek-chat",
                 CompletionMode = CompletionApiMode.OpenAiChatFim,
                 Temperature = 0.2,
-                MaxChatTokens = 4096,
+                MaxChatTokens = 0,
                 MaxCompletionTokens = 256
             };
 
@@ -174,7 +174,7 @@ namespace OpenAiStudioVS.Settings
                 CompletionModel = "qwen2.5-coder",
                 CompletionMode = CompletionApiMode.OpenAiChatFim,
                 Temperature = 0.2,
-                MaxChatTokens = 4096,
+                MaxChatTokens = 0,
                 MaxCompletionTokens = 256
             };
 
@@ -188,7 +188,7 @@ namespace OpenAiStudioVS.Settings
                 CompletionModel = "qwen2.5-coder:1.5b",
                 CompletionMode = CompletionApiMode.OllamaGenerateFim,
                 Temperature = 0.2,
-                MaxChatTokens = 4096,
+                MaxChatTokens = 0,
                 MaxCompletionTokens = 256
             };
 

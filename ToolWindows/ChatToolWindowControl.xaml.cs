@@ -18,7 +18,7 @@ namespace OpenAiStudioVS.ToolWindows
 {
     public partial class ChatToolWindowControl : UserControl
     {
-        private const int MaxAgentIterations = 8;
+        private const int MaxAgentIterations = 25;
 
         private readonly LlmClient _client = new LlmClient();
         private readonly List<ChatMessage> _history = new List<ChatMessage>();
@@ -259,6 +259,11 @@ namespace OpenAiStudioVS.ToolWindows
                     settings.EnableAgentAutoApply,
                     edit => _ = Dispatcher.BeginInvoke(new Action(() => AppendPendingEditCard(edit))));
 
+                bool hitLengthLimit = false;
+                bool hitStreamTruncated = false;
+                bool hitIterationLimit = false;
+                string lastStreamError = string.Empty;
+
                 int iterations = agentMode ? MaxAgentIterations : 1;
                 for (int step = 0; step < iterations; step++)
                 {
@@ -313,6 +318,25 @@ namespace OpenAiStudioVS.ToolWindows
                         ToolCalls = turn.ToolCalls
                     });
 
+                    if (!string.IsNullOrEmpty(turn.StreamError))
+                    {
+                        lastStreamError = turn.StreamError;
+                        break;
+                    }
+
+                    if (string.Equals(turn.FinishReason, "length", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(turn.FinishReason, "max_tokens", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hitLengthLimit = true;
+                        break;
+                    }
+
+                    if (turn.StreamTruncated)
+                    {
+                        hitStreamTruncated = true;
+                        break;
+                    }
+
                     if (!agentMode || turn.ToolCalls == null || turn.ToolCalls.Count == 0)
                     {
                         break;
@@ -333,9 +357,49 @@ namespace OpenAiStudioVS.ToolWindows
                             Content = toolResult
                         });
                     }
+
+                    if (step == iterations - 1)
+                    {
+                        hitIterationLimit = true;
+                    }
                 }
 
-                StatusTextBlock.Text = "完成";
+                if (!string.IsNullOrEmpty(lastStreamError))
+                {
+                    AppendErrorCard("网关流式返回中断：" + lastStreamError);
+                    StatusTextBlock.Text = "流式出错";
+                }
+                else if (hitLengthLimit)
+                {
+                    string limitLabel = profile.MaxChatTokens > 0
+                        ? ("当前 max_tokens=" + profile.MaxChatTokens)
+                        : "已达到模型/网关默认最大输出长度";
+                    AppendContinueWarningCard(
+                        "回复被长度上限截断（finish_reason=length，" + limitLabel + "）。思考模型会把思考过程也计入输出额度，可点击下方按钮继续生成。",
+                        "继续生成",
+                        profile.MaxChatTokens > 0);
+                    StatusTextBlock.Text = "已达到最大输出长度 (finish_reason=length)";
+                }
+                else if (hitStreamTruncated)
+                {
+                    AppendContinueWarningCard(
+                        "SSE 连接在收到 [DONE] 或 finish_reason 前提前断开，回复可能不完整。可点击下方按钮继续生成，或在“视图 → 输出 → OpenAI Studio”查看日志。",
+                        "继续生成",
+                        false);
+                    StatusTextBlock.Text = "连接提前断开（可能未完成）";
+                }
+                else if (hitIterationLimit)
+                {
+                    AppendContinueWarningCard(
+                        "Agent 已达到单次最大工具调用步数上限（" + MaxAgentIterations + " 步），任务可能尚未收尾。可点击下方按钮继续执行。",
+                        "继续执行",
+                        false);
+                    StatusTextBlock.Text = "达到 Agent 最大步数上限 (" + MaxAgentIterations + ")";
+                }
+                else
+                {
+                    StatusTextBlock.Text = "完成";
+                }
             }
             catch (OperationCanceledException)
             {
@@ -862,6 +926,63 @@ namespace OpenAiStudioVS.ToolWindows
                 FontStyle = FontStyles.Italic,
                 Margin = new Thickness(4, 0, 4, 8),
                 TextWrapping = TextWrapping.Wrap
+            });
+            ScrollToBottom();
+        }
+
+        private void AppendContinueWarningCard(string message, string continueButtonText, bool showSetUnlimitedButton)
+        {
+            var stack = new StackPanel();
+            stack.Children.Add(new TextBlock
+            {
+                Text = message,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 6)
+            });
+
+            var actions = new StackPanel { Orientation = Orientation.Horizontal };
+            var continueBtn = MakeSmallButton(continueButtonText);
+            continueBtn.Click += delegate
+            {
+                if (!_isBusy)
+                {
+                    _ = ExecuteConversationTurnAsync("请从刚才中断的地方继续完成，不要重复已经输出的内容。", null, false);
+                }
+            };
+            actions.Children.Add(continueBtn);
+
+            if (showSetUnlimitedButton)
+            {
+                var unlimitedBtn = MakeSmallButton("设为不限制 (0) 并继续");
+                unlimitedBtn.Click += delegate
+                {
+                    if (_isBusy)
+                    {
+                        return;
+                    }
+                    PluginSettings current = SettingsStore.Instance.Current;
+                    ModelProfile active = current.GetActiveProfile();
+                    if (active != null)
+                    {
+                        active.MaxChatTokens = 0;
+                        SettingsStore.Instance.Save(current);
+                    }
+                    _ = ExecuteConversationTurnAsync("请从刚才中断的地方继续完成，不要重复已经输出的内容。", null, false);
+                };
+                actions.Children.Add(unlimitedBtn);
+            }
+
+            stack.Children.Add(actions);
+
+            MessagesPanel.Children.Add(new Border
+            {
+                Margin = new Thickness(0, 0, 8, 8),
+                Padding = new Thickness(8),
+                CornerRadius = new CornerRadius(4),
+                Background = new SolidColorBrush(Color.FromArgb(26, 217, 119, 6)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(100, 217, 119, 6)),
+                BorderThickness = new Thickness(1),
+                Child = stack
             });
             ScrollToBottom();
         }

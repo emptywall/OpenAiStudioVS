@@ -46,9 +46,13 @@ namespace OpenAiStudioVS.Services
                 ["model"] = profile.ChatModel ?? string.Empty,
                 ["messages"] = SerializeMessages(messages),
                 ["temperature"] = profile.Temperature,
-                ["max_tokens"] = profile.MaxChatTokens > 0 ? profile.MaxChatTokens : 4096,
                 ["stream"] = true
             };
+
+            if (profile.MaxChatTokens > 0)
+            {
+                payload["max_tokens"] = profile.MaxChatTokens;
+            }
 
             if (tools != null && tools.Count > 0)
             {
@@ -97,13 +101,17 @@ namespace OpenAiStudioVS.Services
                         var reasoningBuilder = new StringBuilder();
                         var toolCallsByIndex = new SortedDictionary<int, ToolCallInfo>();
                         string finishReason = string.Empty;
+                        bool sawDone = false;
+                        string streamError = string.Empty;
 
                         string mediaType = response.Content.Headers.ContentType == null
                             ? string.Empty
                             : response.Content.Headers.ContentType.MediaType ?? string.Empty;
 
+                        bool isJsonResponse = mediaType.IndexOf("application/json", StringComparison.OrdinalIgnoreCase) >= 0;
+
                         // Handle gateways that ignore stream=true and return standard JSON.
-                        if (mediaType.IndexOf("application/json", StringComparison.OrdinalIgnoreCase) >= 0)
+                        if (isJsonResponse)
                         {
                             string json = await SafeReadStringAsync(response).ConfigureAwait(false);
                             ParseNonStreamingChatResponse(json, contentBuilder, reasoningBuilder, toolCallsByIndex, ref finishReason);
@@ -144,10 +152,15 @@ namespace OpenAiStudioVS.Services
                                         string data = line.Substring(5).Trim();
                                         if (string.Equals(data, "[DONE]", StringComparison.Ordinal))
                                         {
+                                            sawDone = true;
                                             break;
                                         }
 
-                                        ParseSseChunk(data, contentBuilder, reasoningBuilder, toolCallsByIndex, ref finishReason, onDelta);
+                                        ParseSseChunk(data, contentBuilder, reasoningBuilder, toolCallsByIndex, ref finishReason, ref streamError, onDelta);
+                                        if (!string.IsNullOrEmpty(streamError))
+                                        {
+                                            break;
+                                        }
                                     }
                                 }
                             }
@@ -161,17 +174,38 @@ namespace OpenAiStudioVS.Services
                             }
                         }
 
+                        bool streamTruncated = !isJsonResponse &&
+                                               !sawDone &&
+                                               string.IsNullOrEmpty(finishReason) &&
+                                               string.IsNullOrEmpty(streamError);
+
                         var result = new ChatTurnResult
                         {
                             Content = contentBuilder.ToString(),
                             Reasoning = reasoningBuilder.ToString(),
-                            FinishReason = finishReason
+                            FinishReason = finishReason,
+                            SawDone = sawDone,
+                            StreamTruncated = streamTruncated,
+                            StreamError = streamError
                         };
 
                         foreach (KeyValuePair<int, ToolCallInfo> kv in toolCallsByIndex)
                         {
                             result.ToolCalls.Add(kv.Value);
                         }
+
+                        OutputLogger.Info(
+                            "Chat",
+                            string.Format(
+                                "Stream ended: model={0} finishReason={1} sawDone={2} contentLen={3} reasoningLen={4} toolCalls={5} truncated={6} error={7}",
+                                profile.ChatModel,
+                                string.IsNullOrEmpty(finishReason) ? "(empty)" : finishReason,
+                                sawDone,
+                                result.Content.Length,
+                                result.Reasoning.Length,
+                                result.ToolCalls.Count,
+                                streamTruncated,
+                                string.IsNullOrEmpty(streamError) ? "(none)" : Truncate(streamError, 160)));
 
                         return result;
                     }
@@ -479,6 +513,10 @@ namespace OpenAiStudioVS.Services
                     obj["content"] = msg.Content ?? string.Empty;
                     if (msg.ToolCalls != null && msg.ToolCalls.Count > 0)
                     {
+                        if (!string.IsNullOrEmpty(msg.ReasoningContent))
+                        {
+                            obj["reasoning_content"] = msg.ReasoningContent;
+                        }
                         var calls = new JArray();
                         foreach (ToolCallInfo tc in msg.ToolCalls)
                         {
@@ -509,6 +547,7 @@ namespace OpenAiStudioVS.Services
             StringBuilder reasoningBuilder,
             SortedDictionary<int, ToolCallInfo> toolCallsByIndex,
             ref string finishReason,
+            ref string streamError,
             Action<ChatStreamDelta> onDelta)
         {
             JObject obj;
@@ -518,6 +557,13 @@ namespace OpenAiStudioVS.Services
             }
             catch
             {
+                return;
+            }
+
+            JToken errorToken = obj["error"];
+            if (errorToken != null && errorToken.Type != JTokenType.Null)
+            {
+                streamError = (string)errorToken["message"] ?? errorToken.ToString(Formatting.None);
                 return;
             }
 
@@ -546,7 +592,7 @@ namespace OpenAiStudioVS.Services
             }
 
             string contentDelta = (string)delta["content"] ?? string.Empty;
-            string reasoningDelta = (string)delta["reasoning_content"] ?? string.Empty;
+            string reasoningDelta = (string)delta["reasoning_content"] ?? (string)delta["reasoning"] ?? string.Empty;
 
             if (contentDelta.Length > 0)
             {
@@ -641,7 +687,7 @@ namespace OpenAiStudioVS.Services
                 contentBuilder.Append(content);
             }
 
-            string reasoning = (string)message["reasoning_content"];
+            string reasoning = (string)message["reasoning_content"] ?? (string)message["reasoning"];
             if (!string.IsNullOrEmpty(reasoning))
             {
                 reasoningBuilder.Append(reasoning);

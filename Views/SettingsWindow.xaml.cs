@@ -93,7 +93,7 @@ namespace OpenAiStudioVS.Views
 
             ProfileNameTextBox.Text = p.Name ?? string.Empty;
             BaseUrlTextBox.Text = p.BaseUrl ?? string.Empty;
-            ApiKeyPasswordBox.Password = p.ApiKey ?? string.Empty;
+            SetCurrentApiKey(p.ApiKey ?? string.Empty);
             ChatModelComboBox.Text = p.ChatModel ?? string.Empty;
             TemperatureTextBox.Text = p.Temperature.ToString("0.##", CultureInfo.InvariantCulture);
             MaxChatTokensTextBox.Text = p.MaxChatTokens.ToString(CultureInfo.InvariantCulture);
@@ -115,7 +115,7 @@ namespace OpenAiStudioVS.Views
 
             p.Name = (ProfileNameTextBox.Text ?? string.Empty).Trim();
             p.BaseUrl = (BaseUrlTextBox.Text ?? string.Empty).Trim();
-            p.ApiKey = ApiKeyPasswordBox.Password ?? string.Empty;
+            p.ApiKey = GetCurrentApiKey();
             p.ChatModel = (ChatModelComboBox.Text ?? string.Empty).Trim();
             p.ExtraHeadersJson = (ExtraHeadersTextBox.Text ?? string.Empty).Trim();
 
@@ -123,7 +123,7 @@ namespace OpenAiStudioVS.Views
             {
                 p.Temperature = Math.Max(0.0, Math.Min(2.0, temp));
             }
-            if (int.TryParse(MaxChatTokensTextBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxChat) && maxChat > 0)
+            if (int.TryParse(MaxChatTokensTextBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxChat) && maxChat >= 0)
             {
                 p.MaxChatTokens = maxChat;
             }
@@ -200,7 +200,7 @@ namespace OpenAiStudioVS.Views
             }
 
             string baseUrl = (BaseUrlTextBox.Text ?? string.Empty).Trim();
-            string apiKey = ApiKeyPasswordBox.Password ?? string.Empty;
+            string apiKey = GetCurrentApiKey();
             string extraHeaders = (ExtraHeadersTextBox.Text ?? string.Empty).Trim();
             bool useOllamaNative = CompletionModeComboBox.SelectedIndex == (int)CompletionApiMode.OllamaGenerateFim
                                    && baseUrl.IndexOf("/v1", StringComparison.OrdinalIgnoreCase) < 0;
@@ -265,6 +265,36 @@ namespace OpenAiStudioVS.Views
             SettingsStore.Instance.Save(_working);
             DialogResult = true;
             Close();
+        }
+
+        private void OnShowApiKeyChanged(object sender, RoutedEventArgs e)
+        {
+            if (ShowApiKeyCheckBox.IsChecked == true)
+            {
+                ApiKeyPlainTextBox.Text = ApiKeyPasswordBox.Password;
+                ApiKeyPasswordBox.Visibility = Visibility.Collapsed;
+                ApiKeyPlainTextBox.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                ApiKeyPasswordBox.Password = ApiKeyPlainTextBox.Text;
+                ApiKeyPlainTextBox.Visibility = Visibility.Collapsed;
+                ApiKeyPasswordBox.Visibility = Visibility.Visible;
+            }
+        }
+
+        private string GetCurrentApiKey()
+        {
+            return ShowApiKeyCheckBox.IsChecked == true
+                ? (ApiKeyPlainTextBox.Text ?? string.Empty)
+                : (ApiKeyPasswordBox.Password ?? string.Empty);
+        }
+
+        private void SetCurrentApiKey(string key)
+        {
+            string value = key ?? string.Empty;
+            ApiKeyPasswordBox.Password = value;
+            ApiKeyPlainTextBox.Text = value;
         }
 
         private void OnCancelClick(object sender, RoutedEventArgs e)

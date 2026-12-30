@@ -31,6 +31,9 @@ namespace OpenAiStudioVS.Services
         public string Reasoning { get; set; } = string.Empty;
         public List<ToolCallInfo> ToolCalls { get; set; } = new List<ToolCallInfo>();
         public string FinishReason { get; set; } = string.Empty;
+        public bool SawDone { get; set; }
+        public bool StreamTruncated { get; set; }
+        public string StreamError { get; set; } = string.Empty;
     }
 
     public sealed class CompletionRequest

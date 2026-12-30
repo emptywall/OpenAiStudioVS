@@ -61,8 +61,22 @@
                      ToolTip="示例：https://api.deepseek.com/v1、http://localhost:4000/v1、http://localhost:11434/v1" />
 
             <TextBlock Grid.Row="2" Grid.Column="0" Text="API Key：" VerticalAlignment="Center" Margin="0,4" />
-            <PasswordBox x:Name="ApiKeyPasswordBox" Grid.Row="2" Grid.Column="1" Margin="0,4" Padding="4,2"
+            <DockPanel Grid.Row="2" Grid.Column="1" Margin="0,4">
+              <CheckBox x:Name="ShowApiKeyCheckBox"
+                        DockPanel.Dock="Right"
+                        Content="显示"
+                        VerticalAlignment="Center"
+                        Margin="6,0,0,0"
+                        Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}"
+                        Checked="OnShowApiKeyChanged"
+                        Unchecked="OnShowApiKeyChanged" />
+              <Grid>
+                <PasswordBox x:Name="ApiKeyPasswordBox" Padding="4,2"
+                             ToolTip="使用 Windows DPAPI 加密存储在本地" />
+                <TextBox x:Name="ApiKeyPlainTextBox" Padding="4,2" Visibility="Collapsed"
                          ToolTip="使用 Windows DPAPI 加密存储在本地" />
+              </Grid>
+            </DockPanel>
 
             <TextBlock Grid.Row="3" Grid.Column="0" Text="对话模型 ID：" VerticalAlignment="Center" Margin="0,4" />
             <DockPanel Grid.Row="3" Grid.Column="1" Margin="0,4">
@@ -79,7 +93,10 @@
             <TextBox x:Name="TemperatureTextBox" Grid.Row="4" Grid.Column="1" Width="100" HorizontalAlignment="Left" Margin="0,4" Padding="4,2" />
 
             <TextBlock Grid.Row="5" Grid.Column="0" Text="最大输出 Tokens：" VerticalAlignment="Center" Margin="0,4" />
-            <TextBox x:Name="MaxChatTokensTextBox" Grid.Row="5" Grid.Column="1" Width="100" HorizontalAlignment="Left" Margin="0,4" Padding="4,2" />
+            <StackPanel Grid.Row="5" Grid.Column="1" Orientation="Horizontal" Margin="0,4">
+              <TextBox x:Name="MaxChatTokensTextBox" Width="100" Padding="4,2" />
+              <TextBlock Text="(0 = 不限制，推荐)" VerticalAlignment="Center" Margin="8,0,0,0" Opacity="0.7" FontSize="11" />
+            </StackPanel>
 
             <TextBlock Grid.Row="6" Grid.Column="0" Text="自定义请求头 JSON：" VerticalAlignment="Top" Margin="0,6" />
             <TextBox x:Name="ExtraHeadersTextBox" Grid.Row="6" Grid.Column="1" Height="46" Margin="0,4" Padding="4,2"
