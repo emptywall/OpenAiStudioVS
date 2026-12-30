@@ -2,6 +2,7 @@ using System;
 using System.Windows.Input;
 using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.OLE.Interop;
+using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Text.Editor;
 using OpenAiStudioVS.Infrastructure;
 
@@ -20,6 +21,7 @@ namespace OpenAiStudioVS.Completion
 
         public int QueryStatus(ref Guid pguidCmdGroup, uint cCmds, OLECMD[] prgCmds, IntPtr pCmdText)
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             if (Next != null)
             {
                 return Next.QueryStatus(ref pguidCmdGroup, cCmds, prgCmds, pCmdText);
@@ -30,6 +32,7 @@ namespace OpenAiStudioVS.Completion
 
         public int Exec(ref Guid pguidCmdGroup, uint nCmdID, uint nCmdexecopt, IntPtr pvaIn, IntPtr pvaOut)
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             try
             {
                 if (_attached == null)

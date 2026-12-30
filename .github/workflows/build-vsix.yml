@@ -26,6 +26,16 @@ jobs:
       - name: Build Release VSIX
         run: msbuild OpenAiStudioVS.sln /t:Build /p:Configuration=Release /p:DeployExtension=false /v:minimal
 
+      - name: Verify VSIX output
+        shell: pwsh
+        run: |
+          $vsix = Get-ChildItem -Path "bin\Release" -Filter "*.vsix" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $vsix) {
+            Write-Error "No .vsix file found under bin\Release"
+            exit 1
+          }
+          Write-Host "Built: $($vsix.FullName) ($([math]::Round($vsix.Length / 1KB, 1)) KB)"
+
       - name: Upload VSIX artifact
         uses: actions/upload-artifact@v4
         with:
