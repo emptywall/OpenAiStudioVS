@@ -31,6 +31,7 @@ namespace OpenAiStudioVS.ToolWindows
         private ChatSessionRecord _currentSession;
         private string _currentSolutionRoot = string.Empty;
         private string _currentSolutionKey = "(global)";
+        private List<string> _cachedSolutionDirs = new List<string>();
         private List<string> _cachedSolutionFiles = new List<string>();
         private DateTime _solutionFilesLoadedAtUtc = DateTime.MinValue;
         private bool _isLoadingSolutionFiles;
@@ -217,7 +218,7 @@ namespace OpenAiStudioVS.ToolWindows
                 UpdateSessionHeaderUi();
                 UpdateTokenEstimateUi();
                 RefreshHistoryCountAndList();
-                WarmSolutionFilesInBackground(true);
+                _ = WarmSolutionIndexAsync(true);
             }
             catch (Exception ex)
             {
@@ -225,37 +226,65 @@ namespace OpenAiStudioVS.ToolWindows
             }
         }
 
-        private void WarmSolutionFilesInBackground(bool forceRefresh)
+        private async Task WarmSolutionIndexAsync(bool forceRefresh)
         {
-            if (_isLoadingSolutionFiles || string.IsNullOrWhiteSpace(_currentSolutionRoot))
+            if (_isLoadingSolutionFiles)
             {
                 return;
             }
 
-            if (!forceRefresh && (DateTime.UtcNow - _solutionFilesLoadedAtUtc).TotalSeconds < 15)
+            if (!forceRefresh &&
+                !string.IsNullOrWhiteSpace(_currentSolutionRoot) &&
+                (DateTime.UtcNow - _solutionFilesLoadedAtUtc).TotalSeconds < 15)
             {
                 return;
             }
 
             _isLoadingSolutionFiles = true;
-            string root = _currentSolutionRoot;
-            _ = System.Threading.Tasks.Task.Run(() =>
+            try
             {
-                try
+                string root = _currentSolutionRoot;
+                if (string.IsNullOrWhiteSpace(root) || forceRefresh)
                 {
-                    List<string> files = WorkspaceToolExecutor.ListRelativeFiles(root, 400);
+                    string detected = await EditorService.GetSolutionRootAsync();
+                    if (!string.IsNullOrWhiteSpace(detected))
+                    {
+                        root = detected;
+                        _currentSolutionRoot = detected;
+                        _currentSolutionKey = ChatSessionStore.NormalizeSolutionKey(detected);
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(root))
+                {
+                    _isLoadingSolutionFiles = false;
+                    return;
+                }
+
+                string targetRoot = root;
+                await System.Threading.Tasks.Task.Run(() =>
+                {
+                    List<string> dirs = WorkspaceToolExecutor.ListRelativeDirectories(targetRoot, 300);
+                    List<string> files = WorkspaceToolExecutor.ListRelativeFiles(targetRoot, 600);
                     _ = Dispatcher.BeginInvoke(new Action(() =>
                     {
+                        _cachedSolutionDirs = dirs;
                         _cachedSolutionFiles = files;
                         _solutionFilesLoadedAtUtc = DateTime.UtcNow;
                         _isLoadingSolutionFiles = false;
+
+                        if (PromptTextBox != null &&
+                            (PromptTextBox.Text ?? string.Empty).IndexOf('@') >= 0)
+                        {
+                            UpdateSuggestionsForInput();
+                        }
                     }));
-                }
-                catch
-                {
-                    _isLoadingSolutionFiles = false;
-                }
-            });
+                }).ConfigureAwait(false);
+            }
+            catch
+            {
+                _isLoadingSolutionFiles = false;
+            }
         }
 
         private void RefreshProfilesCombo()
@@ -349,7 +378,7 @@ namespace OpenAiStudioVS.ToolWindows
         {
             ComboBoxItem item = ModeComboBox == null ? null : ModeComboBox.SelectedItem as ComboBoxItem;
             string tag = item == null ? null : item.Tag as string;
-            return string.Equals(tag, "agent", StringComparison.OrdinalIgnoreCase) ? "agent" : "chat";
+            return string.Equals(tag, "chat", StringComparison.OrdinalIgnoreCase) ? "chat" : "agent";
         }
 
         private void SetModeCombo(string mode)
@@ -358,7 +387,7 @@ namespace OpenAiStudioVS.ToolWindows
             {
                 return;
             }
-            ModeComboBox.SelectedIndex = string.Equals(mode, "agent", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+            ModeComboBox.SelectedIndex = string.Equals(mode, "chat", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
             UpdateModeUi();
         }
 
@@ -837,7 +866,7 @@ namespace OpenAiStudioVS.ToolWindows
 
         private void OnQuickMentionClick(object sender, RoutedEventArgs e)
         {
-            WarmSolutionFilesInBackground(false);
+            _ = WarmSolutionIndexAsync(false);
             string text = PromptTextBox.Text ?? string.Empty;
             int caret = PromptTextBox.CaretIndex;
             string prefix = (caret > 0 && !char.IsWhiteSpace(text[caret - 1])) ? " @" : "@";
@@ -938,7 +967,38 @@ namespace OpenAiStudioVS.ToolWindows
                 }
             }
 
-            // @ context/file mentions: scan backward from caret to start of token.
+            // @ context / directory / file mentions (supports @, @file, @file:, @file:Dir/, and @file <keyword>).
+            if (TryExtractAtMentionSpan(text, caret, out int mentionStart, out int mentionLength, out string afterAt, out bool isFileBrowse))
+            {
+                _ = WarmSolutionIndexAsync(false);
+                List<PromptSuggestionItem> mentions = SlashCommandRegistry.MatchMentions(
+                    afterAt,
+                    _cachedSolutionDirs,
+                    _cachedSolutionFiles,
+                    _isLoadingSolutionFiles);
+                string header = isFileBrowse
+                    ? "选择目录（Enter/Tab 进入）或文件（↑↓ 选择，Esc 关闭）"
+                    : "上下文与文件引用（↑↓ 选择，Tab/Enter 插入，Esc 关闭）";
+                ShowSuggestions(mentions, mentionStart, mentionLength, header);
+                return;
+            }
+
+            HideSuggestPopup();
+        }
+
+        private static bool TryExtractAtMentionSpan(
+            string text,
+            int caret,
+            out int start,
+            out int length,
+            out string afterAt,
+            out bool isFileBrowse)
+        {
+            start = -1;
+            length = 0;
+            afterAt = string.Empty;
+            isFileBrowse = false;
+
             int tokenStart = caret;
             while (tokenStart > 0 && !char.IsWhiteSpace(text[tokenStart - 1]))
             {
@@ -948,14 +1008,35 @@ namespace OpenAiStudioVS.ToolWindows
             string token = text.Substring(tokenStart, caret - tokenStart);
             if (token.StartsWith("@", StringComparison.Ordinal))
             {
-                WarmSolutionFilesInBackground(false);
-                string afterAt = token.Substring(1);
-                List<PromptSuggestionItem> mentions = SlashCommandRegistry.MatchMentions(afterAt, _cachedSolutionFiles);
-                ShowSuggestions(mentions, tokenStart, token.Length, "上下文与文件引用（↑↓ 选择，Tab/Enter 插入，Esc 关闭）");
-                return;
+                start = tokenStart;
+                length = token.Length;
+                afterAt = token.Substring(1);
+                isFileBrowse = string.Equals(afterAt, "file", StringComparison.OrdinalIgnoreCase) ||
+                               afterAt.StartsWith("file:", StringComparison.OrdinalIgnoreCase);
+                return true;
             }
 
-            HideSuggestPopup();
+            // Support "@file " or "@file <keyword>" (single space after @file before caret).
+            if (tokenStart > 0 && text[tokenStart - 1] == ' ')
+            {
+                int prevEnd = tokenStart - 1;
+                int prevStart = prevEnd;
+                while (prevStart > 0 && !char.IsWhiteSpace(text[prevStart - 1]))
+                {
+                    prevStart--;
+                }
+                string prevToken = text.Substring(prevStart, prevEnd - prevStart);
+                if (string.Equals(prevToken, "@file", StringComparison.OrdinalIgnoreCase))
+                {
+                    start = prevStart;
+                    length = caret - prevStart;
+                    afterAt = text.Substring(prevStart + 1, length - 1);
+                    isFileBrowse = true;
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private void ShowSuggestions(List<PromptSuggestionItem> items, int triggerStart, int triggerLength, string header)
@@ -1016,7 +1097,10 @@ namespace OpenAiStudioVS.ToolWindows
             _suppressSuggestUpdate = true;
             try
             {
-                HideSuggestPopup();
+                if (!selected.KeepPopupOpen)
+                {
+                    HideSuggestPopup();
+                }
                 PromptTextBox.Text = updated;
                 PromptTextBox.CaretIndex = Math.Min(nextCaret, updated.Length);
             }
@@ -1026,6 +1110,12 @@ namespace OpenAiStudioVS.ToolWindows
             }
 
             PromptTextBox.Focus();
+
+            if (selected.KeepPopupOpen)
+            {
+                UpdateSuggestionsForInput();
+                return;
+            }
 
             if (executeIfImmediate && selected.ExecuteImmediately && !_isBusy)
             {
@@ -1136,8 +1226,9 @@ namespace OpenAiStudioVS.ToolWindows
                 return;
             }
 
-            // 2. Detect @ mentions and workspace files.
-            bool mentionActiveFile = rawInput.IndexOf("@file ", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            // 2. Detect @ mentions and workspace files/directories.
+            bool mentionActiveFile = rawInput.IndexOf("@current", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                     rawInput.IndexOf("@file ", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                      rawInput.EndsWith("@file", StringComparison.OrdinalIgnoreCase);
             bool mentionSelection = rawInput.IndexOf("@selection", StringComparison.OrdinalIgnoreCase) >= 0;
             bool mentionWorkspace = rawInput.IndexOf("@workspace", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -1724,6 +1815,16 @@ namespace OpenAiStudioVS.ToolWindows
                     }
                     catch
                     {
+                        continue;
+                    }
+
+                    if (Directory.Exists(fullPath) || rel.EndsWith("/", StringComparison.Ordinal) || rel.EndsWith("\\", StringComparison.Ordinal))
+                    {
+                        string dirContext = WorkspaceToolExecutor.TryBuildDirectoryContext(solutionRoot, rel, 100, 6, 18000);
+                        if (!string.IsNullOrEmpty(dirContext))
+                        {
+                            sb.Append(dirContext);
+                        }
                         continue;
                     }
 

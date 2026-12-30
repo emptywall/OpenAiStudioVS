@@ -4,7 +4,7 @@
                  xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
     <Identity Id="OpenAiStudioVS.e4b7c2d1-6f38-4a9e-b1c5-9d82a3f4e601"
-              Version="1.0.6"
+              Version="1.0.7"
               Language="en-US"
               Publisher="OpenAiStudioVS" />
     <DisplayName>OpenAI Studio for Visual Studio</DisplayName>

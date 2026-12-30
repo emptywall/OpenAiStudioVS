@@ -10,7 +10,8 @@ namespace OpenAiStudioVS.Services
     {
         SlashCommand = 0,
         ContextMention = 1,
-        FileMention = 2
+        FileMention = 2,
+        DirectoryMention = 3
     }
 
     public sealed class PromptSuggestionItem
@@ -20,6 +21,7 @@ namespace OpenAiStudioVS.Services
         public string Title { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
         public bool ExecuteImmediately { get; set; }
+        public bool KeepPopupOpen { get; set; }
 
         public override string ToString()
         {
@@ -70,7 +72,8 @@ namespace OpenAiStudioVS.Services
 
         private static readonly PromptSuggestionItem[] BuiltInMentions = new[]
         {
-            new PromptSuggestionItem { Kind = SuggestionKind.ContextMention, Title = "@file", InsertText = "@file ", Description = "强制附带当前打开文件的完整内容" },
+            new PromptSuggestionItem { Kind = SuggestionKind.ContextMention, Title = "@file:", InsertText = "@file:", KeepPopupOpen = true, Description = "浏览并引用工作区目录或文件" },
+            new PromptSuggestionItem { Kind = SuggestionKind.ContextMention, Title = "@current", InsertText = "@current ", Description = "强制附带当前打开文件的完整内容" },
             new PromptSuggestionItem { Kind = SuggestionKind.ContextMention, Title = "@selection", InsertText = "@selection ", Description = "强制附带当前编辑器选中的代码" },
             new PromptSuggestionItem { Kind = SuggestionKind.ContextMention, Title = "@workspace", InsertText = "@workspace ", Description = "附带当前解决方案文件目录结构" },
             new PromptSuggestionItem { Kind = SuggestionKind.ContextMention, Title = "@errors", InsertText = "@errors ", Description = "附带当前 Visual Studio 错误列表中的编译错误与警告" },
@@ -143,15 +146,227 @@ namespace OpenAiStudioVS.Services
             return results;
         }
 
-        public static List<PromptSuggestionItem> MatchMentions(string tokenAfterAt, IList<string> solutionFiles)
+        public static List<PromptSuggestionItem> MatchMentions(
+            string tokenAfterAt,
+            IList<string> solutionDirs,
+            IList<string> solutionFiles,
+            bool isLoadingFiles)
         {
-            string query = (tokenAfterAt ?? string.Empty).Trim();
+            string raw = tokenAfterAt ?? string.Empty;
+            string query = raw.Trim();
             var results = new List<PromptSuggestionItem>();
 
+            bool isBareFile = string.Equals(query, "file", StringComparison.OrdinalIgnoreCase);
+            bool isFileColon = raw.StartsWith("file:", StringComparison.OrdinalIgnoreCase);
+            bool isFileSpace = raw.StartsWith("file ", StringComparison.OrdinalIgnoreCase);
+            bool isFileBrowse = isBareFile || isFileColon || isFileSpace;
+
+            int dirCount = solutionDirs == null ? 0 : solutionDirs.Count;
+            int fileCount = solutionFiles == null ? 0 : solutionFiles.Count;
+
+            if (isFileBrowse)
+            {
+                string fileQuery = isBareFile ? string.Empty : raw.Substring(5).Replace('\\', '/');
+                if (isFileSpace)
+                {
+                    fileQuery = fileQuery.TrimStart();
+                }
+
+                if (dirCount == 0 && fileCount == 0)
+                {
+                    if (isLoadingFiles)
+                    {
+                        results.Add(new PromptSuggestionItem
+                        {
+                            Kind = SuggestionKind.ContextMention,
+                            Title = "@file:",
+                            InsertText = "@file:",
+                            KeepPopupOpen = true,
+                            Description = "正在扫描工作区目录与文件..."
+                        });
+                    }
+                    else
+                    {
+                        results.Add(new PromptSuggestionItem
+                        {
+                            Kind = SuggestionKind.ContextMention,
+                            Title = "@current",
+                            InsertText = "@current ",
+                            Description = "当前未检测到工作区文件，可附带当前打开文件"
+                        });
+                    }
+                    return results;
+                }
+
+                const int maxItems = 30;
+                if (fileQuery.EndsWith("/", StringComparison.Ordinal))
+                {
+                    string prefix = fileQuery.TrimStart('/');
+                    results.Add(new PromptSuggestionItem
+                    {
+                        Kind = SuggestionKind.DirectoryMention,
+                        Title = "[目录] @file:" + prefix,
+                        InsertText = "@file:" + prefix + " ",
+                        KeepPopupOpen = false,
+                        Description = "引用整个目录（目录结构与主要源码）"
+                    });
+
+                    // Direct child subdirectories first.
+                    for (int i = 0; i < dirCount && results.Count < maxItems; i++)
+                    {
+                        string d = NormalizeDir(solutionDirs[i]);
+                        if (d.Length > prefix.Length && d.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        {
+                            string rest = d.Substring(prefix.Length).TrimEnd('/');
+                            if (rest.Length > 0 && rest.IndexOf('/') < 0)
+                            {
+                                results.Add(MakeDirSuggestion(d, "进入子目录"));
+                            }
+                        }
+                    }
+
+                    // Direct child files first, then nested files.
+                    var deepFiles = new List<string>();
+                    for (int i = 0; i < fileCount && results.Count < maxItems; i++)
+                    {
+                        string f = (solutionFiles[i] ?? string.Empty).Replace('\\', '/');
+                        if (f.Length > prefix.Length && f.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        {
+                            string rest = f.Substring(prefix.Length);
+                            if (rest.IndexOf('/') < 0)
+                            {
+                                results.Add(MakeFileSuggestion(f));
+                            }
+                            else
+                            {
+                                deepFiles.Add(f);
+                            }
+                        }
+                    }
+                    for (int i = 0; i < deepFiles.Count && results.Count < maxItems; i++)
+                    {
+                        results.Add(MakeFileSuggestion(deepFiles[i]));
+                    }
+                    return results;
+                }
+
+                if (fileQuery.Length == 0)
+                {
+                    // Root-level directories first, then root-level files, then nested entries.
+                    var nestedDirs = new List<string>();
+                    for (int i = 0; i < dirCount && results.Count < maxItems; i++)
+                    {
+                        string d = NormalizeDir(solutionDirs[i]);
+                        if (string.IsNullOrEmpty(d)) continue;
+                        if (d.TrimEnd('/').IndexOf('/') < 0)
+                        {
+                            results.Add(MakeDirSuggestion(d, "进入目录或引用该目录"));
+                        }
+                        else
+                        {
+                            nestedDirs.Add(d);
+                        }
+                    }
+
+                    var nestedFiles = new List<string>();
+                    for (int i = 0; i < fileCount && results.Count < maxItems; i++)
+                    {
+                        string f = (solutionFiles[i] ?? string.Empty).Replace('\\', '/');
+                        if (string.IsNullOrEmpty(f)) continue;
+                        if (f.IndexOf('/') < 0)
+                        {
+                            results.Add(MakeFileSuggestion(f));
+                        }
+                        else
+                        {
+                            nestedFiles.Add(f);
+                        }
+                    }
+
+                    for (int i = 0; i < nestedDirs.Count && results.Count < maxItems; i++)
+                    {
+                        results.Add(MakeDirSuggestion(nestedDirs[i], "进入目录或引用该目录"));
+                    }
+                    for (int i = 0; i < nestedFiles.Count && results.Count < maxItems; i++)
+                    {
+                        results.Add(MakeFileSuggestion(nestedFiles[i]));
+                    }
+
+                    if (isBareFile)
+                    {
+                        results.Add(new PromptSuggestionItem
+                        {
+                            Kind = SuggestionKind.ContextMention,
+                            Title = "@current",
+                            InsertText = "@current ",
+                            Description = "强制附带当前打开文件的完整内容"
+                        });
+                    }
+                    return results;
+                }
+
+                // Keyword search: prioritize exact base-name matches before deep path matches.
+                var exactDirs = new List<string>();
+                var deepDirs = new List<string>();
+                for (int i = 0; i < dirCount; i++)
+                {
+                    string d = NormalizeDir(solutionDirs[i]);
+                    if (string.IsNullOrEmpty(d)) continue;
+                    string leaf = d.TrimEnd('/');
+                    int slash = leaf.LastIndexOf('/');
+                    string nameOnly = slash >= 0 ? leaf.Substring(slash + 1) : leaf;
+                    if (nameOnly.IndexOf(fileQuery, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        exactDirs.Add(d);
+                    }
+                    else if (d.IndexOf(fileQuery, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        deepDirs.Add(d);
+                    }
+                }
+
+                var exactFiles = new List<string>();
+                var pathFiles = new List<string>();
+                for (int i = 0; i < fileCount; i++)
+                {
+                    string f = (solutionFiles[i] ?? string.Empty).Replace('\\', '/');
+                    if (string.IsNullOrEmpty(f)) continue;
+                    int slash = f.LastIndexOf('/');
+                    string nameOnly = slash >= 0 ? f.Substring(slash + 1) : f;
+                    if (nameOnly.IndexOf(fileQuery, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        exactFiles.Add(f);
+                    }
+                    else if (f.IndexOf(fileQuery, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        pathFiles.Add(f);
+                    }
+                }
+
+                for (int i = 0; i < exactDirs.Count && results.Count < maxItems; i++)
+                {
+                    results.Add(MakeDirSuggestion(exactDirs[i], "进入目录或引用该目录"));
+                }
+                for (int i = 0; i < exactFiles.Count && results.Count < maxItems; i++)
+                {
+                    results.Add(MakeFileSuggestion(exactFiles[i]));
+                }
+                for (int i = 0; i < deepDirs.Count && results.Count < maxItems; i++)
+                {
+                    results.Add(MakeDirSuggestion(deepDirs[i], "进入目录或引用该目录"));
+                }
+                for (int i = 0; i < pathFiles.Count && results.Count < maxItems; i++)
+                {
+                    results.Add(MakeFileSuggestion(pathFiles[i]));
+                }
+                return results;
+            }
+
+            // Outside @file browsing mode: built-in mentions + up to 12 matching dirs/files.
             for (int i = 0; i < BuiltInMentions.Length; i++)
             {
                 PromptSuggestionItem item = BuiltInMentions[i];
-                string bare = item.Title.Substring(1);
+                string bare = item.Title.Substring(1).TrimEnd(':');
                 if (query.Length == 0 ||
                     bare.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
                     item.Description.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
@@ -160,40 +375,83 @@ namespace OpenAiStudioVS.Services
                 }
             }
 
-            if (solutionFiles != null && solutionFiles.Count > 0)
+            int addedExtra = 0;
+            for (int i = 0; i < dirCount && addedExtra < 6; i++)
             {
-                string fileQuery = query;
-                if (fileQuery.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+                string d = NormalizeDir(solutionDirs[i]);
+                if (string.IsNullOrEmpty(d)) continue;
+                if (query.Length == 0)
                 {
-                    fileQuery = fileQuery.Substring(5);
+                    if (d.TrimEnd('/').IndexOf('/') < 0)
+                    {
+                        results.Add(MakeDirSuggestion(d, "进入目录或引用该目录"));
+                        addedExtra++;
+                    }
                 }
-
-                int added = 0;
-                for (int i = 0; i < solutionFiles.Count && added < 18; i++)
+                else if (d.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    string rel = solutionFiles[i];
-                    if (string.IsNullOrEmpty(rel))
-                    {
-                        continue;
-                    }
+                    results.Add(MakeDirSuggestion(d, "进入目录或引用该目录"));
+                    addedExtra++;
+                }
+            }
 
-                    string normalized = rel.Replace('\\', '/');
-                    if (fileQuery.Length == 0 || normalized.IndexOf(fileQuery, StringComparison.OrdinalIgnoreCase) >= 0)
+            int addedFiles = 0;
+            for (int i = 0; i < fileCount && addedFiles < 6; i++)
+            {
+                string f = (solutionFiles[i] ?? string.Empty).Replace('\\', '/');
+                if (string.IsNullOrEmpty(f)) continue;
+                if (query.Length == 0)
+                {
+                    if (f.IndexOf('/') < 0)
                     {
-                        results.Add(new PromptSuggestionItem
-                        {
-                            Kind = SuggestionKind.FileMention,
-                            Title = "@file:" + normalized,
-                            InsertText = "@file:" + normalized + " ",
-                            Description = "引用工作区文件",
-                            ExecuteImmediately = false
-                        });
-                        added++;
+                        results.Add(MakeFileSuggestion(f));
+                        addedFiles++;
                     }
+                }
+                else if (f.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    results.Add(MakeFileSuggestion(f));
+                    addedFiles++;
                 }
             }
 
             return results;
+        }
+
+        private static string NormalizeDir(string rawDir)
+        {
+            if (string.IsNullOrWhiteSpace(rawDir))
+            {
+                return string.Empty;
+            }
+            string d = rawDir.Replace('\\', '/').Trim('/');
+            return d.Length == 0 ? string.Empty : (d + "/");
+        }
+
+        private static PromptSuggestionItem MakeDirSuggestion(string dirPath, string description)
+        {
+            return new PromptSuggestionItem
+            {
+                Kind = SuggestionKind.DirectoryMention,
+                Title = "[目录] @file:" + dirPath,
+                InsertText = "@file:" + dirPath,
+                Description = description,
+                ExecuteImmediately = false,
+                KeepPopupOpen = true
+            };
+        }
+
+        private static PromptSuggestionItem MakeFileSuggestion(string filePath)
+        {
+            return new PromptSuggestionItem
+            {
+                Kind = SuggestionKind.FileMention,
+                Title = "[文件] @file:" + filePath,
+                InsertText = "@file:" + filePath + " ",
+                Description = "引用工作区文件",
+                ExecuteImmediately = false,
+                KeepPopupOpen = false
+            };
         }
 
         public static bool TryExpandPromptCommand(
@@ -366,12 +624,12 @@ namespace OpenAiStudioVS.Services
 
             sb.AppendLine();
             sb.AppendLine("可用 `@` 上下文引用：");
-            sb.AppendLine("• `@file` — 强制附带当前打开文件的完整内容");
+            sb.AppendLine("• `@file` / `@file:<目录或文件路径>` — 浏览并引用工作区目录或指定文件（支持逐级进入目录）");
+            sb.AppendLine("• `@current` — 强制附带当前打开文件的完整内容");
             sb.AppendLine("• `@selection` — 强制附带当前编辑器选中的代码");
             sb.AppendLine("• `@workspace` — 附带解决方案目录结构");
             sb.AppendLine("• `@errors` — 附带当前 Visual Studio 错误列表中的编译错误与警告");
             sb.AppendLine("• `@git` — 附带当前仓库的 git status 与 git diff 变更");
-            sb.AppendLine("• `@file:<相对路径>` — 读取并附带指定工作区文件（输入 `@` 自动模糊匹配）");
 
             if (shortcuts != null)
             {

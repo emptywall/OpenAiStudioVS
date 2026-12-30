@@ -49,6 +49,156 @@ namespace OpenAiStudioVS.Services
             return result;
         }
 
+        public static List<string> ListRelativeDirectories(string solutionRoot, int maxResults = 300)
+        {
+            var result = new List<string>();
+            if (string.IsNullOrWhiteSpace(solutionRoot) || !Directory.Exists(solutionRoot))
+            {
+                return result;
+            }
+
+            var helper = new WorkspaceToolExecutor(solutionRoot, false, null);
+            var absDirs = new List<string>();
+            helper.CollectDirectories(solutionRoot, absDirs, Math.Max(1, Math.Min(1000, maxResults)));
+            for (int i = 0; i < absDirs.Count; i++)
+            {
+                string rel = EditorService.GetRelativePath(solutionRoot, absDirs[i]).Replace('\\', '/').Trim('/');
+                if (!string.IsNullOrEmpty(rel))
+                {
+                    result.Add(rel + "/");
+                }
+            }
+            result.Sort(StringComparer.OrdinalIgnoreCase);
+            return result;
+        }
+
+        public static string TryBuildDirectoryContext(
+            string solutionRoot,
+            string relativeDir,
+            int maxListedFiles = 100,
+            int maxPreviewFiles = 6,
+            int maxTotalChars = 18000)
+        {
+            if (string.IsNullOrWhiteSpace(solutionRoot) || string.IsNullOrWhiteSpace(relativeDir))
+            {
+                return null;
+            }
+
+            try
+            {
+                var helper = new WorkspaceToolExecutor(solutionRoot, false, null);
+                string fullDir = helper.ResolveSafePath(relativeDir);
+                if (!Directory.Exists(fullDir))
+                {
+                    return null;
+                }
+
+                var absFiles = new List<string>();
+                helper.CollectFiles(fullDir, absFiles, Math.Max(1, maxListedFiles));
+
+                string normDir = EditorService.GetRelativePath(solutionRoot, fullDir).Replace('\\', '/').Trim('/');
+                if (string.IsNullOrEmpty(normDir) || normDir == ".")
+                {
+                    normDir = "/";
+                }
+                else
+                {
+                    normDir += "/";
+                }
+
+                var sb = new StringBuilder();
+                sb.AppendLine("引用目录（" + normDir + "，共 " + absFiles.Count + " 个文件）：");
+                for (int i = 0; i < absFiles.Count; i++)
+                {
+                    sb.AppendLine("- " + EditorService.GetRelativePath(solutionRoot, absFiles[i]).Replace('\\', '/'));
+                }
+                sb.AppendLine();
+
+                int previewCount = 0;
+                for (int i = 0; i < absFiles.Count && previewCount < maxPreviewFiles && sb.Length < maxTotalChars; i++)
+                {
+                    string file = absFiles[i];
+                    string ext = Path.GetExtension(file);
+                    if (BinaryExtensions.Contains(ext))
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        var fi = new FileInfo(file);
+                        if (fi.Length > 64 * 1024)
+                        {
+                            continue;
+                        }
+
+                        string content = File.ReadAllText(file, Encoding.UTF8);
+                        int remaining = maxTotalChars - sb.Length;
+                        if (remaining <= 120)
+                        {
+                            break;
+                        }
+                        if (content.Length > remaining)
+                        {
+                            content = content.Substring(0, remaining) + "\n// ... (目录内容已截断)";
+                        }
+
+                        string relFile = EditorService.GetRelativePath(solutionRoot, file).Replace('\\', '/');
+                        sb.AppendLine("目录内文件预览（" + relFile + "）：");
+                        sb.AppendLine("```");
+                        sb.AppendLine(content);
+                        sb.AppendLine("```");
+                        sb.AppendLine();
+                        previewCount++;
+                    }
+                    catch
+                    {
+                        // Skip unreadable file.
+                    }
+                }
+
+                return sb.ToString();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void CollectDirectories(string dir, List<string> output, int maxResults)
+        {
+            if (output.Count >= maxResults)
+            {
+                return;
+            }
+
+            try
+            {
+                foreach (string sub in Directory.GetDirectories(dir))
+                {
+                    string name = Path.GetFileName(sub);
+                    if (IgnoredDirs.Contains(name))
+                    {
+                        continue;
+                    }
+                    output.Add(sub);
+                    if (output.Count >= maxResults)
+                    {
+                        return;
+                    }
+                    CollectDirectories(sub, output, maxResults);
+                    if (output.Count >= maxResults)
+                    {
+                        return;
+                    }
+                }
+            }
+            catch
+            {
+                // Skip inaccessible folders.
+            }
+        }
+
         public static string TryReadSafeFile(string solutionRoot, string relativePath, int maxChars = 16000)
         {
             if (string.IsNullOrWhiteSpace(solutionRoot) || string.IsNullOrWhiteSpace(relativePath))

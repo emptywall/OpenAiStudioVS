@@ -18,7 +18,8 @@
      - 动作指令：`/new`、`/clear`、`/history`、`/export`、`/copy`、`/mode chat`、`/mode agent`、`/settings`、`/shortcuts`（`/shortcuts edit` 直达编辑页）、`/rules`、`/model [关键词]`、`/edit`、`/complete`、`/help`
      - 快捷提示指令：`/explain`、`/fix`、`/fix-errors`（读取 VS 错误列表）、`/commit`（读取 Git 变更生成提交信息）、`/refactor`、`/tests`、`/doc`、`/review`
    - **自定义 Slash 指令模板**：在 **设置 → 自定义指令 (/)** 中自由新增、复制、删除、恢复示例模板（内置 `/perf`、`/security`、`/translate` 示例），支持 `{{input}}`、`{{file}}`、`{{language}}`、`{{selection}}` 占位符、自动附带代码上下文开关以及预设执行模式（Chat/Agent）
-   - **`@` 上下文与工作区文件引用**：输入 `@`（或点 **`@ 引用`**）自动弹出 `@file`、`@selection`、`@workspace`、`@errors`（VS 错误列表）、`@git`（`git status` & `git diff`）以及当前解决方案的模糊匹配文件（`@file:<相对路径>`）
+   - **`@` 上下文与工作区目录/文件引用**：输入 `@`（或 `@file`、`@file:`、`@file 关键词`）自动弹出 `@file:`（可逐级浏览目录或引用整个目录/文件）、`@current`（当前打开文件）、`@selection`、`@workspace`、`@errors`（VS 错误列表）、`@git`（`git status` & `git diff`）
+   - 输入框默认处于 **智能体 Agent** 模式（支持随时切换回 Chat）
    - 输入框上方附带常用快捷按钮栏（`/ 指令`、`@ 引用`、`解释`、`修复`、`修报错`、`生成Commit`、`重构`、`单测`、`审查`）
    - 每个回答代码块均提供：**复制**、**插入光标**、**替换选中**、**对比 Diff**（调用 VS 原生 `IVsDifferenceService`）
 

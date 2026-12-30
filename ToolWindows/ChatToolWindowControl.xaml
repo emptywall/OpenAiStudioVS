@@ -295,7 +295,7 @@
             <ComboBox x:Name="ModeComboBox"
                       Width="112"
                       FontSize="11.5"
-                      SelectedIndex="0"
+                      SelectedIndex="1"
                       SelectionChanged="OnModeSelectionChanged">
               <ComboBoxItem Content="对话 Chat" Tag="chat" />
               <ComboBoxItem Content="智能体 Agent" Tag="agent" />
@@ -305,7 +305,7 @@
                       FontSize="11"
                       Margin="8,0,0,0"
                       VerticalAlignment="Center"
-                      Visibility="Collapsed"
+                      Visibility="Visible"
                       ToolTip="开启后 Agent 将直接写入文件（已打开文件支持 Ctrl+Z 撤销）"
                       Checked="OnAutoApplyChanged"
                       Unchecked="OnAutoApplyChanged" />

@@ -30,7 +30,7 @@ namespace OpenAiStudioVS.Services
         public string Id { get; set; } = string.Empty;
         public string Title { get; set; } = "新会话";
         public string SolutionKey { get; set; } = "(global)";
-        public string Mode { get; set; } = "chat";
+        public string Mode { get; set; } = "agent";
         public string ProfileId { get; set; } = string.Empty;
         public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
         public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
@@ -42,7 +42,7 @@ namespace OpenAiStudioVS.Services
         public string Id { get; set; } = string.Empty;
         public string Title { get; set; } = "新会话";
         public string SolutionKey { get; set; } = "(global)";
-        public string Mode { get; set; } = "chat";
+        public string Mode { get; set; } = "agent";
         public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
         public int MessageCount { get; set; }
 

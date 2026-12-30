@@ -76,7 +76,7 @@ namespace OpenAiStudioVS.Services
                 Id = Guid.NewGuid().ToString("N"),
                 Title = "新会话",
                 SolutionKey = string.IsNullOrWhiteSpace(solutionKey) ? "(global)" : solutionKey,
-                Mode = string.Equals(mode, "agent", StringComparison.OrdinalIgnoreCase) ? "agent" : "chat",
+                Mode = string.Equals(mode, "chat", StringComparison.OrdinalIgnoreCase) ? "chat" : "agent",
                 ProfileId = profileId ?? string.Empty,
                 CreatedAtUtc = now,
                 UpdatedAtUtc = now,
@@ -206,7 +206,7 @@ namespace OpenAiStudioVS.Services
                                 Id = rec.Id,
                                 Title = string.IsNullOrWhiteSpace(rec.Title) ? "新会话" : rec.Title,
                                 SolutionKey = string.IsNullOrWhiteSpace(rec.SolutionKey) ? "(global)" : rec.SolutionKey,
-                                Mode = string.IsNullOrWhiteSpace(rec.Mode) ? "chat" : rec.Mode,
+                                Mode = string.IsNullOrWhiteSpace(rec.Mode) ? "agent" : rec.Mode,
                                 UpdatedAtUtc = rec.UpdatedAtUtc,
                                 MessageCount = rec.Messages == null ? 0 : rec.Messages.Count
                             });
