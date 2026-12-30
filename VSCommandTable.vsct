@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable"
+              xmlns:xs="http://www.w3.org/2001/XMLSchema">
+
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+
+  <Commands package="guidOpenAiStudioPackage">
+    <Groups>
+      <Group guid="guidOpenAiStudioCmdSet" id="grpEditorContextMenu" priority="0x0100">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_CODEWIN" />
+      </Group>
+      <Group guid="guidOpenAiStudioCmdSet" id="grpToolsMenu" priority="0x0200">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_TOOLS" />
+      </Group>
+    </Groups>
+
+    <Buttons>
+      <!-- 视图 -> 其他窗口 -> OpenAI Studio 对话 -->
+      <Button guid="guidOpenAiStudioCmdSet" id="cmdidShowChatWindow" priority="0x0100" type="Button">
+        <Parent guid="guidSHLMainMenu" id="IDG_VS_WNDO_OTRWNDWS1" />
+        <Icon guid="guidImages" id="bmpIcon" />
+        <Strings>
+          <ButtonText>OpenAI Studio 对话</ButtonText>
+          <LocCanonicalName>.OpenAiStudioVS.ShowChatWindow</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <!-- 编辑器右键菜单：AI 修改选中代码 -->
+      <Button guid="guidOpenAiStudioCmdSet" id="cmdidInlineEdit" priority="0x0100" type="Button">
+        <Parent guid="guidOpenAiStudioCmdSet" id="grpEditorContextMenu" />
+        <Icon guid="guidImages" id="bmpIcon" />
+        <Strings>
+          <ButtonText>AI 修改选中代码</ButtonText>
+          <LocCanonicalName>.OpenAiStudioVS.InlineEdit</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <!-- 编辑器右键菜单：AI 解释代码 -->
+      <Button guid="guidOpenAiStudioCmdSet" id="cmdidExplainCode" priority="0x0110" type="Button">
+        <Parent guid="guidOpenAiStudioCmdSet" id="grpEditorContextMenu" />
+        <Icon guid="guidImages" id="bmpIcon" />
+        <Strings>
+          <ButtonText>AI 解释选中代码</ButtonText>
+          <LocCanonicalName>.OpenAiStudioVS.ExplainCode</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <!-- 编辑器右键菜单：手动触发补全 -->
+      <Button guid="guidOpenAiStudioCmdSet" id="cmdidTriggerCompletion" priority="0x0120" type="Button">
+        <Parent guid="guidOpenAiStudioCmdSet" id="grpEditorContextMenu" />
+        <Icon guid="guidImages" id="bmpIcon" />
+        <Strings>
+          <ButtonText>AI 触发代码补全</ButtonText>
+          <LocCanonicalName>.OpenAiStudioVS.TriggerCompletion</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <!-- 工具菜单：OpenAI Studio 模型与网关设置 -->
+      <Button guid="guidOpenAiStudioCmdSet" id="cmdidOpenSettings" priority="0x0100" type="Button">
+        <Parent guid="guidOpenAiStudioCmdSet" id="grpToolsMenu" />
+        <Icon guid="guidImages" id="bmpIcon" />
+        <Strings>
+          <ButtonText>OpenAI Studio 模型设置...</ButtonText>
+          <LocCanonicalName>.OpenAiStudioVS.OpenSettings</LocCanonicalName>
+        </Strings>
+      </Button>
+    </Buttons>
+
+    <Bitmaps>
+      <Bitmap guid="guidImages" href="Resources\Icon16.png" usedList="bmpIcon" />
+    </Bitmaps>
+  </Commands>
+
+  <KeyBindings>
+    <KeyBinding guid="guidOpenAiStudioCmdSet" id="cmdidShowChatWindow"
+                editor="guidVSStd97"
+                mod1="Control Alt" key1="A" />
+    <KeyBinding guid="guidOpenAiStudioCmdSet" id="cmdidInlineEdit"
+                editor="guidTextEditorFactory"
+                mod1="Control Alt" key1="K" />
+    <KeyBinding guid="guidOpenAiStudioCmdSet" id="cmdidTriggerCompletion"
+                editor="guidTextEditorFactory"
+                mod1="Control Alt" key1="L" />
+  </KeyBindings>
+
+  <Symbols>
+    <GuidSymbol name="guidOpenAiStudioPackage" value="{e4b7c2d1-6f38-4a9e-b1c5-9d82a3f4e601}" />
+    <GuidSymbol name="guidTextEditorFactory" value="{8B382828-6202-11D1-8870-0000F87579D2}" />
+
+    <GuidSymbol name="guidOpenAiStudioCmdSet" value="{f5c8d3e2-7a49-4b0f-c2d6-ae93b405f702}">
+      <IDSymbol name="cmdidShowChatWindow" value="0x0100" />
+      <IDSymbol name="cmdidInlineEdit" value="0x0101" />
+      <IDSymbol name="cmdidExplainCode" value="0x0102" />
+      <IDSymbol name="cmdidTriggerCompletion" value="0x0103" />
+      <IDSymbol name="cmdidOpenSettings" value="0x0104" />
+      <IDSymbol name="grpEditorContextMenu" value="0x1020" />
+      <IDSymbol name="grpToolsMenu" value="0x1021" />
+    </GuidSymbol>
+
+    <GuidSymbol name="guidImages" value="{c9a2b8d6-be8d-4f43-a61a-e237f849db06}">
+      <IDSymbol name="bmpIcon" value="1" />
+    </GuidSymbol>
+  </Symbols>
+
+</CommandTable>

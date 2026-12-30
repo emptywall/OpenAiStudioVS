@@ -1,0 +1,17 @@
+# Visual Studio / .NET build artifacts
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.vsix
+*.userosscache
+*.sln.docstates
+packages/
+.nuget/
+
+# Logs & temporary files
+*.log
+*.tmp
+Thumbs.db
+.DS_Store

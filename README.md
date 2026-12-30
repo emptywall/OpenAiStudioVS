@@ -1,0 +1,100 @@
+# OpenAI Studio for Visual Studio (`OpenAiStudioVS`)
+
+面向 **Visual Studio 2026（18.x）与 Visual Studio 2022（17.x）** 的开源 AI 编程助手插件（VSIX）。
+
+零额外运行时依赖（仅依赖 `Microsoft.VisualStudio.SDK` 与 `Microsoft.VSSDK.BuildTools`），避免 `WebView2` / `System.Memory` / `System.Text.Json` 在 `devenv.exe` 宿主中的版本绑定冲突；开箱支持接入任意 **OpenAI 兼容 API、第三方聚合网关（New API / One API / LiteLLM / OpenRouter）、DeepSeek 官方 API 以及本地 Ollama**。
+
+---
+
+## 核心功能
+
+1. **流式 AI 对话窗口（Chat）**
+   - 视图 → 其他窗口 → **OpenAI Studio 对话**（快捷键 `Ctrl+Alt+A`）
+   - 支持 SSE 流式输出、DeepSeek / 推理模型 `reasoning_content` 思考过程折叠展示
+   - 自动附带当前打开文件 / 选中代码作为上下文
+   - 每个回答代码块均提供：**复制**、**插入光标**、**替换选中**、**对比 Diff**（调用 VS 原生 `IVsDifferenceService`）
+
+2. **智能体模式（Agent 工具调用 + Diff 审批）**
+   - 支持模型自动调用工作区工具：`list_files`、`read_file`、`search_text`、`edit_file`、`write_file`
+   - 所有文件访问均严格限制在当前解决方案根目录以内
+   - 默认关闭自动应用：Agent 修改先生成 **Diff 预览卡片**，点击 **查看 VS Diff** 核对后再点 **应用修改**
+   - 目标文件已在 VS 中打开时直接修改 `ITextBuffer`，**原生支持 `Ctrl+Z` 撤销**
+
+3. **内联选中代码修改（Inline Edit）**
+   - 编辑器右键 → **AI 修改选中代码**（快捷键 `Ctrl+Alt+K`）
+   - 流式预览修改结果，可手动微调、调用 VS Diff 窗口对比后一键应用
+
+4. **多行幽灵文本代码补全（Inline Ghost-Text / FIM）**
+   - 基于 `IAdornmentLayer` + `ILineTransformSourceProvider` + `IOleCommandTarget`
+   - 多行灰字补全自动撑开行间距，不遮挡后续真实代码
+   - 支持三种补全协议（且可与对话接口**独立配置** Base URL / API Key / Model）：
+     - `OpenAI Chat FIM`（`/chat/completions`，通用性最好）
+     - `OpenAI Legacy FIM`（`/completions` + `suffix`）
+     - `Ollama 原生 FIM`（`/api/generate` + `suffix`，推荐搭配 `qwen2.5-coder:1.5b` / `deepseek-coder` / `starcoder2`）
+   - 快捷键：`Tab` 接受全部 · `Ctrl+Right` 逐词接受 · `Esc` 取消 · `Ctrl+Alt+L` 手动触发
+   - 内置线程安全 LRU 缓存（64 条）和严格视图过滤（仅附加到真实代码文档主视图）
+
+5. **多模型 / 多网关安全配置**
+   - 菜单：**工具 → OpenAI Studio 模型设置...**
+   - 支持新增 / 复制 / 删除多套配置并在对话窗口顶栏一键切换
+   - 支持 **测试连接 & 拉取模型** 与自定义请求头 JSON（如网关租户头）
+   - 所有 API Key 使用 **Windows DPAPI（`CurrentUser`）** 加密保存于 `%LOCALAPPDATA%\OpenAiStudioVS\settings.json`
+
+---
+
+## 常用第三方模型 / 网关配置示例
+
+| 服务 | Base URL | 推荐补全模式 | 说明 |
+| --- | --- | --- | --- |
+| **DeepSeek 官方** | `https://api.deepseek.com/v1` | `OpenAI Chat FIM` 或独立填本地 Ollama | 对话模型 `deepseek-chat` / `deepseek-reasoner` |
+| **New API / One API / LiteLLM** | `http://localhost:4000/v1`（按实际地址） | `OpenAI Chat FIM` 或 `Legacy FIM` | 填入网关生成的 API Key |
+| **OpenRouter** | `https://openrouter.ai/api/v1` | `OpenAI Chat FIM` | 可在自定义请求头 JSON 添加 `HTTP-Referer` 等 |
+| **本地 Ollama** | 对话 `http://localhost:11434/v1`；补全 `http://localhost:11434` | `Ollama 原生 FIM` | API Key 可留空；补全推荐 `qwen2.5-coder:1.5b` |
+
+---
+
+## 快捷键一览
+
+| 功能 | 快捷键 | 作用域 |
+| --- | --- | --- |
+| 打开 OpenAI Studio 对话窗口 | `Ctrl+Alt+A` | 全局 |
+| AI 修改选中代码 | `Ctrl+Alt+K` | 文本编辑器 |
+| 手动触发行内代码补全 | `Ctrl+Alt+L` | 文本编辑器 |
+| 接受全部幽灵文本补全 | `Tab` | 补全激活时 |
+| 逐词接受幽灵文本补全 | `Ctrl+Right` | 补全激活时 |
+| 取消幽灵文本补全 | `Esc` | 补全激活时 |
+
+（可在 **工具 → 选项 → 环境 → 键盘** 中自行调整；快速开关也在 **工具 → 选项 → OpenAI Studio → General** 中提供。）
+
+---
+
+## 在 Windows 上构建与安装 VSIX
+
+> 要求：Visual Studio 2026（或 Visual Studio 2022 17.14+），安装 **Visual Studio 扩展开发（Visual Studio extension development）** 工作负载。
+
+### 方式一：Visual Studio 直接打开编译（推荐调试）
+1. 将本目录 `OpenAiStudioVS` 复制到 Windows 电脑。
+2. 用 Visual Studio 2026 打开 `OpenAiStudioVS.sln`。
+3. 首次打开等待 NuGet 自动还原（`Microsoft.VisualStudio.SDK` 与 `Microsoft.VSSDK.BuildTools`）。
+4. 按 `F5` 可在实验实例（`/RootSuffix Exp`）中直接启动调试；或切到 `Release` 生成后在 `bin\Release\net472\` 找到 `OpenAiStudioVS.vsix`，双击安装。
+
+### 方式二：命令行一键构建
+在 PowerShell 中执行：
+```powershell
+cd OpenAiStudioVS
+.\build.ps1 -Configuration Release
+```
+构建成功后双击输出提示中的 `.vsix` 文件即可安装到 Visual Studio 2026 / 2022。
+
+### 方式三：GitHub Actions 自动打包
+项目已包含 `.github/workflows/build-vsix.yml`。推送到 GitHub 仓库后会自动在 `windows-latest` 上编译 Release 版并上传 `OpenAiStudioVS-vsix` 工件。
+
+---
+
+## 参考的开源项目
+
+本项目架构参考了以下活跃的 Visual Studio 2022 / 2026 开源 AI 插件：
+- [`zmy15/DeepSeek-for-VisualStudio`](https://github.com/zmy15/DeepSeek-for-VisualStudio)：VS 2022/2026 Chat、Agent 工具调用与内联补全实现
+- [`profanter-dev/ollama-code-completions`](https://github.com/profanter-dev/ollama-code-completions)：基于 `IAdornmentLayer` + `ILineTransformSourceProvider` + `IOleCommandTarget` 的多行 FIM 幽灵文本补全方案
+- [`jeffdapaz/VisualChatGPTStudio`](https://github.com/jeffdapaz/VisualChatGPTStudio)：VS 2022/2026 多模型对话与主题适配实践
+- [`iqmeta/copilot-ollama-multi-provider-ai-proxy`](https://github.com/iqmeta/copilot-ollama-multi-provider-ai-proxy)：面向 VS 2026 Copilot 的多提供商本地代理思路
