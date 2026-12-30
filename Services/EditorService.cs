@@ -3,8 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Threading.Tasks;
-using EnvDTE;
-using EnvDTE80;
 using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.ComponentModelHost;
 using Microsoft.VisualStudio.Editor;
@@ -337,13 +335,13 @@ namespace OpenAiStudioVS.Services
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
             try
             {
-                DTE2 dte = Package.GetGlobalService(typeof(SDTE)) as DTE2;
+                EnvDTE80.DTE2 dte = Package.GetGlobalService(typeof(Microsoft.VisualStudio.Shell.Interop.SDTE)) as EnvDTE80.DTE2;
                 if (dte == null || dte.ToolWindows == null || dte.ToolWindows.ErrorList == null)
                 {
                     return results;
                 }
 
-                ErrorItems items = dte.ToolWindows.ErrorList.ErrorItems;
+                EnvDTE80.ErrorItems items = dte.ToolWindows.ErrorList.ErrorItems;
                 if (items == null || items.Count <= 0)
                 {
                     return results;
@@ -353,18 +351,18 @@ namespace OpenAiStudioVS.Services
                 int total = items.Count;
                 for (int i = 1; i <= total; i++)
                 {
-                    ErrorItem item = items.Item(i);
+                    EnvDTE80.ErrorItem item = items.Item(i);
                     if (item == null)
                     {
                         continue;
                     }
 
                     string severity;
-                    if (item.ErrorLevel == vsBuildErrorLevel.vsBuildErrorLevelHigh)
+                    if (item.ErrorLevel == EnvDTE80.vsBuildErrorLevel.vsBuildErrorLevelHigh)
                     {
                         severity = "Error";
                     }
-                    else if (item.ErrorLevel == vsBuildErrorLevel.vsBuildErrorLevelMedium)
+                    else if (item.ErrorLevel == EnvDTE80.vsBuildErrorLevel.vsBuildErrorLevelMedium)
                     {
                         if (!includeWarnings)
                         {
@@ -488,7 +486,7 @@ namespace OpenAiStudioVS.Services
             ThreadHelper.ThrowIfNotOnUIThread();
             try
             {
-                DTE dte = Package.GetGlobalService(typeof(SDTE)) as DTE;
+                EnvDTE.DTE dte = Package.GetGlobalService(typeof(Microsoft.VisualStudio.Shell.Interop.SDTE)) as EnvDTE.DTE;
                 if (dte != null)
                 {
                     dte.ExecuteCommand("Tools.CustomizeKeyboard", string.Empty);

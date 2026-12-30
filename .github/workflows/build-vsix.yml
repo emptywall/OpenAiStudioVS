@@ -24,7 +24,19 @@ jobs:
         run: msbuild OpenAiStudioVS.sln /t:Restore /p:Configuration=Release /v:minimal
 
       - name: Build Release VSIX
-        run: msbuild OpenAiStudioVS.sln /t:Build /p:Configuration=Release /p:DeployExtension=false /v:minimal
+        shell: pwsh
+        run: |
+          $output = msbuild OpenAiStudioVS.sln /t:Build /p:Configuration=Release /p:DeployExtension=false /v:minimal 2>&1
+          $exitCode = $LASTEXITCODE
+          $output | ForEach-Object { Write-Host $_ }
+          if ($exitCode -ne 0) {
+            $errLines = $output | ForEach-Object { $_.ToString() } | Where-Object { $_ -match '\berror\s+[A-Z]+\d+:' } | Select-Object -First 20
+            foreach ($line in $errLines) {
+              $safe = $line -replace '%', '%25' -replace '\r', '' -replace '\n', ' '
+              Write-Host "::error::$safe"
+            }
+            exit $exitCode
+          }
 
       - name: Verify VSIX output
         shell: pwsh

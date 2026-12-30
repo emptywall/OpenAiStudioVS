@@ -56,16 +56,6 @@ namespace OpenAiStudioVS.Settings
         [Description("关闭时，Agent 的文件修改会先生成 Diff 预览卡片供人工确认；开启后将直接写入文件（已打开文件支持 Ctrl+Z 撤销）。")]
         public bool EnableAgentAutoApply { get; set; } = false;
 
-        [Category("对话与快捷键")]
-        [DisplayName("使用 Ctrl+Enter 发送消息")]
-        [Description("开启后 Ctrl+Enter 发送、Enter 换行；关闭后 Enter 发送、Shift+Enter 换行。")]
-        public bool SendWithCtrlEnter { get; set; } = false;
-
-        [Category("对话与快捷键")]
-        [DisplayName("自动加载项目规则文件")]
-        [Description("开启后自动读取解决方案根目录下的 .openaistudio.md / AGENTS.md / CLAUDE.md / .cursorrules 并注入系统提示词。")]
-        public bool AutoLoadProjectRules { get; set; } = true;
-
         [Category("智能体与日志")]
         [DisplayName("启用本地文件日志")]
         [Description("开启后日志将同时写入 %LOCALAPPDATA%\\OpenAiStudioVS\\plugin.log。")]
