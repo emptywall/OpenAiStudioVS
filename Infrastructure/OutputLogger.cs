@@ -48,6 +48,7 @@ namespace OpenAiStudioVS.Infrastructure
                         {
                             Directory.CreateDirectory(dir);
                         }
+                        RotateLogIfNeededUnsafe();
                         File.AppendAllText(LogFilePath, line + Environment.NewLine);
                     }
                 }
@@ -68,6 +69,28 @@ namespace OpenAiStudioVS.Infrastructure
             {
                 // Ignore if VS services are shutting down or unavailable.
             }
+        }
+
+        private static void RotateLogIfNeededUnsafe()
+        {
+            const long maxBytes = 5 * 1024 * 1024;
+            if (!File.Exists(LogFilePath))
+            {
+                return;
+            }
+
+            var info = new FileInfo(LogFilePath);
+            if (info.Length <= maxBytes)
+            {
+                return;
+            }
+
+            string oldPath = LogFilePath + ".old";
+            if (File.Exists(oldPath))
+            {
+                File.Delete(oldPath);
+            }
+            File.Move(LogFilePath, oldPath);
         }
 
         private static async Task WriteToOutputPaneAsync(string line)

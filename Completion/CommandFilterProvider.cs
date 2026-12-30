@@ -28,12 +28,12 @@ namespace OpenAiStudioVS.Completion
             }
 
             IWpfTextView view = AdaptersFactory.GetWpfTextView(textViewAdapter);
-            if (!ViewFilter.ShouldAttach(view, "CommandFilterProvider"))
+            if (view == null || view.IsClosed || !ViewFilter.ShouldAttach(view, "CommandFilterProvider"))
             {
                 return;
             }
 
-            var filter = new CommandFilter(view);
+            var filter = new CommandFilter(view, textViewAdapter);
             textViewAdapter.AddCommandFilter(filter, out Microsoft.VisualStudio.OLE.Interop.IOleCommandTarget next);
             filter.Next = next;
         }

@@ -93,6 +93,16 @@ namespace OpenAiStudioVS.ToolWindows
             }
         }
 
+        internal void Cleanup()
+        {
+            CancelActiveRequest();
+            if (_eventsHooked)
+            {
+                SettingsStore.Instance.SettingsChanged -= OnSettingsChanged;
+                _eventsHooked = false;
+            }
+        }
+
         private void OnSettingsChanged(object sender, EventArgs e)
         {
             _ = Dispatcher.BeginInvoke(new Action(() =>
@@ -1569,9 +1579,11 @@ namespace OpenAiStudioVS.ToolWindows
 
         private async Task RunModelLoopAsync(ModelProfile profile, PluginSettings settings, string solutionRoot)
         {
+            CancelActiveRequest();
             SetBusy(true);
-            _activeCts = new CancellationTokenSource();
-            CancellationToken ct = _activeCts.Token;
+            var cts = new CancellationTokenSource();
+            _activeCts = cts;
+            CancellationToken ct = cts.Token;
 
             try
             {
@@ -1749,11 +1761,11 @@ namespace OpenAiStudioVS.ToolWindows
             finally
             {
                 SetBusy(false);
-                if (_activeCts != null)
+                if (ReferenceEquals(_activeCts, cts))
                 {
-                    _activeCts.Dispose();
                     _activeCts = null;
                 }
+                cts.Dispose();
             }
         }
 
@@ -2010,13 +2022,28 @@ namespace OpenAiStudioVS.ToolWindows
 
         private void CancelActiveRequest()
         {
-            if (_activeCts != null && !_activeCts.IsCancellationRequested)
+            CancellationTokenSource cts = _activeCts;
+            if (cts != null && !cts.IsCancellationRequested)
             {
-                try { _activeCts.Cancel(); } catch { }
+                try { cts.Cancel(); } catch { }
             }
         }
 
         // ---------------------- UI Card Builders ----------------------
+
+        private static SolidColorBrush FrozenBrush(byte a, byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        private static SolidColorBrush FrozenBrush(Color color)
+        {
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            return brush;
+        }
 
         private Style TryFindStyle(string key)
         {
@@ -2046,14 +2073,14 @@ namespace OpenAiStudioVS.ToolWindows
                 CornerRadius = new CornerRadius(4),
                 Padding = new Thickness(6, 1.5, 6, 1.5),
                 Margin = new Thickness(0, 0, 4, 3),
-                Background = new SolidColorBrush(Color.FromArgb(34, rgb.R, rgb.G, rgb.B)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(80, rgb.R, rgb.G, rgb.B)),
+                Background = FrozenBrush(34, rgb.R, rgb.G, rgb.B),
+                BorderBrush = FrozenBrush(80, rgb.R, rgb.G, rgb.B),
                 BorderThickness = new Thickness(1),
                 Child = new TextBlock
                 {
                     Text = label,
                     FontSize = 10,
-                    Foreground = new SolidColorBrush(rgb)
+                    Foreground = FrozenBrush(rgb)
                 }
             };
         }
@@ -2068,7 +2095,7 @@ namespace OpenAiStudioVS.ToolWindows
                 CornerRadius = new CornerRadius(5),
                 Padding = new Thickness(7, 2, 7, 2),
                 Margin = new Thickness(0, 0, 8, 0),
-                Background = new SolidColorBrush(Color.FromRgb(14, 165, 233)),
+                Background = FrozenBrush(255, 14, 165, 233),
                 Child = new TextBlock
                 {
                     Text = "AI",
@@ -2116,8 +2143,8 @@ namespace OpenAiStudioVS.ToolWindows
                 Padding = new Thickness(14, 12, 14, 12),
                 Margin = new Thickness(0, 2, 0, 10),
                 CornerRadius = new CornerRadius(10),
-                Background = new SolidColorBrush(Color.FromArgb(20, 14, 165, 233)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(62, 14, 165, 233)),
+                Background = FrozenBrush(20, 14, 165, 233),
+                BorderBrush = FrozenBrush(62, 14, 165, 233),
                 BorderThickness = new Thickness(1),
                 Child = stack
             };
@@ -2223,8 +2250,8 @@ namespace OpenAiStudioVS.ToolWindows
                 Padding = new Thickness(11, 9, 11, 9),
                 Margin = new Thickness(26, 0, 0, 10),
                 CornerRadius = new CornerRadius(10, 10, 3, 10),
-                Background = new SolidColorBrush(Color.FromArgb(26, 14, 165, 233)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(72, 14, 165, 233)),
+                Background = FrozenBrush(26, 14, 165, 233),
+                BorderBrush = FrozenBrush(72, 14, 165, 233),
                 BorderThickness = new Thickness(1),
                 Child = stack
             };
@@ -2251,7 +2278,7 @@ namespace OpenAiStudioVS.ToolWindows
                 CornerRadius = new CornerRadius(4),
                 Padding = new Thickness(5, 1, 5, 1),
                 Margin = new Thickness(0, 0, 6, 0),
-                Background = new SolidColorBrush(Color.FromRgb(14, 165, 233)),
+                Background = FrozenBrush(255, 14, 165, 233),
                 Child = new TextBlock
                 {
                     Text = "AI",
@@ -2289,8 +2316,8 @@ namespace OpenAiStudioVS.ToolWindows
                 Content = new Border
                 {
                     Padding = new Thickness(9, 6, 8, 6),
-                    Background = new SolidColorBrush(Color.FromArgb(16, 128, 128, 128)),
-                    BorderBrush = new SolidColorBrush(Color.FromArgb(110, 14, 165, 233)),
+                    Background = FrozenBrush(16, 128, 128, 128),
+                    BorderBrush = FrozenBrush(110, 14, 165, 233),
                     BorderThickness = new Thickness(2.5, 0, 0, 0),
                     CornerRadius = new CornerRadius(0, 5, 5, 0),
                     Child = reasoningBox
@@ -2324,8 +2351,8 @@ namespace OpenAiStudioVS.ToolWindows
                 Padding = new Thickness(11, 9, 11, 9),
                 Margin = new Thickness(0, 0, 4, 10),
                 CornerRadius = new CornerRadius(10),
-                Background = new SolidColorBrush(Color.FromArgb(14, 128, 128, 128)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(36, 128, 128, 128)),
+                Background = FrozenBrush(14, 128, 128, 128),
+                BorderBrush = FrozenBrush(36, 128, 128, 128),
                 BorderThickness = new Thickness(1),
                 Child = rootStack
             };
@@ -2473,8 +2500,8 @@ namespace OpenAiStudioVS.ToolWindows
             {
                 Padding = new Thickness(9, 4, 6, 4),
                 CornerRadius = new CornerRadius(7, 7, 0, 0),
-                Background = new SolidColorBrush(Color.FromArgb(24, 128, 128, 128)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(36, 128, 128, 128)),
+                Background = FrozenBrush(24, 128, 128, 128),
+                BorderBrush = FrozenBrush(36, 128, 128, 128),
                 BorderThickness = new Thickness(0, 0, 0, 1),
                 Child = header
             });
@@ -2497,8 +2524,8 @@ namespace OpenAiStudioVS.ToolWindows
             {
                 Margin = new Thickness(0, 4, 0, 8),
                 CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Color.FromArgb(36, 0, 0, 0)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(46, 128, 128, 128)),
+                Background = FrozenBrush(36, 0, 0, 0),
+                BorderBrush = FrozenBrush(46, 128, 128, 128),
                 BorderThickness = new Thickness(1),
                 Child = outer
             };
@@ -2536,8 +2563,8 @@ namespace OpenAiStudioVS.ToolWindows
                 Margin = new Thickness(0, 0, 4, 7),
                 Padding = new Thickness(8, 5, 8, 5),
                 CornerRadius = new CornerRadius(7),
-                Background = new SolidColorBrush(Color.FromArgb(20, 16, 185, 129)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(80, 16, 185, 129)),
+                Background = FrozenBrush(20, 16, 185, 129),
+                BorderBrush = FrozenBrush(80, 16, 185, 129),
                 BorderThickness = new Thickness(3, 1, 1, 1),
                 Child = expander
             });
@@ -2552,7 +2579,7 @@ namespace OpenAiStudioVS.ToolWindows
                 Text = edit.IsApplied ? "已自动应用修改" : (edit.IsNewFile ? "待确认：新建文件" : "待确认：修改文件"),
                 FontSize = 11,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(accentRgb)
+                Foreground = FrozenBrush(accentRgb)
             };
 
             var stack = new StackPanel();
@@ -2588,7 +2615,7 @@ namespace OpenAiStudioVS.ToolWindows
                         bool ok = await EditorService.ApplyFileEditAsync(edit);
                         await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                         statusLabel.Text = ok ? "已应用修改（打开的文档支持 Ctrl+Z 撤销）" : "应用失败，请查看输出日志";
-                        statusLabel.Foreground = new SolidColorBrush(ok ? Color.FromRgb(16, 185, 129) : Color.FromRgb(239, 68, 68));
+                        statusLabel.Foreground = FrozenBrush(ok ? Color.FromRgb(16, 185, 129) : Color.FromRgb(239, 68, 68));
                         applyBtn.IsEnabled = !ok;
                         ignoreBtn.IsEnabled = !ok;
                     });
@@ -2598,7 +2625,7 @@ namespace OpenAiStudioVS.ToolWindows
                 {
                     edit.IsDismissed = true;
                     statusLabel.Text = "已忽略";
-                    statusLabel.Foreground = new SolidColorBrush(Colors.Gray);
+                    statusLabel.Foreground = FrozenBrush(Colors.Gray);
                     applyBtn.IsEnabled = false;
                     ignoreBtn.IsEnabled = false;
                 };
@@ -2614,8 +2641,8 @@ namespace OpenAiStudioVS.ToolWindows
                 Margin = new Thickness(0, 0, 4, 10),
                 Padding = new Thickness(10, 8, 10, 8),
                 CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Color.FromArgb(20, accentRgb.R, accentRgb.G, accentRgb.B)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(95, accentRgb.R, accentRgb.G, accentRgb.B)),
+                Background = FrozenBrush(20, accentRgb.R, accentRgb.G, accentRgb.B),
+                BorderBrush = FrozenBrush(95, accentRgb.R, accentRgb.G, accentRgb.B),
                 BorderThickness = new Thickness(3, 1, 1, 1),
                 Child = stack
             });
@@ -2640,8 +2667,8 @@ namespace OpenAiStudioVS.ToolWindows
                 Margin = new Thickness(0, 0, 4, 8),
                 Padding = new Thickness(10, 7, 10, 7),
                 CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Color.FromArgb(16, 14, 165, 233)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(80, 14, 165, 233)),
+                Background = FrozenBrush(16, 14, 165, 233),
+                BorderBrush = FrozenBrush(80, 14, 165, 233),
                 BorderThickness = new Thickness(3, 1, 1, 1),
                 Child = infoBox
             });
@@ -2745,8 +2772,8 @@ namespace OpenAiStudioVS.ToolWindows
                 Margin = new Thickness(0, 0, 4, 10),
                 Padding = new Thickness(10, 8, 10, 8),
                 CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Color.FromArgb(24, 245, 158, 11)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(100, 245, 158, 11)),
+                Background = FrozenBrush(24, 245, 158, 11),
+                BorderBrush = FrozenBrush(100, 245, 158, 11),
                 BorderThickness = new Thickness(3, 1, 1, 1),
                 Child = stack
             });
@@ -2770,8 +2797,8 @@ namespace OpenAiStudioVS.ToolWindows
                 Margin = new Thickness(0, 0, 4, 10),
                 Padding = new Thickness(10, 8, 10, 8),
                 CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Color.FromArgb(24, 239, 68, 68)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(105, 239, 68, 68)),
+                Background = FrozenBrush(24, 239, 68, 68),
+                BorderBrush = FrozenBrush(105, 239, 68, 68),
                 BorderThickness = new Thickness(3, 1, 1, 1),
                 Child = errBox
             });

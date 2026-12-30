@@ -42,6 +42,11 @@ namespace OpenAiStudioVS.Completion
         private SuggestionSession(IWpfTextView view)
         {
             _view = view;
+            if (_view == null || _view.IsClosed)
+            {
+                return;
+            }
+
             _view.TextBuffer.Changed += OnTextBufferChanged;
             _view.Caret.PositionChanged += OnCaretPositionChanged;
             _view.LayoutChanged += OnLayoutChanged;
@@ -82,8 +87,13 @@ namespace OpenAiStudioVS.Completion
         {
             DismissSuggestion("manual trigger");
             CancelInFlight();
-            _cts = new CancellationTokenSource();
-            _ = ScheduleAsync(0, true, _cts.Token);
+            if (_view == null || _view.IsClosed)
+            {
+                return;
+            }
+            var cts = new CancellationTokenSource();
+            _cts = cts;
+            _ = ScheduleAsync(0, true, cts);
         }
 
         public bool AcceptSuggestion()
@@ -233,8 +243,9 @@ namespace OpenAiStudioVS.Completion
                 return;
             }
 
-            _cts = new CancellationTokenSource();
-            _ = ScheduleAsync(settings.CompletionDebounceMs, false, _cts.Token);
+            var cts = new CancellationTokenSource();
+            _cts = cts;
+            _ = ScheduleAsync(settings.CompletionDebounceMs, false, cts);
         }
 
         private void OnCaretPositionChanged(object sender, CaretPositionChangedEventArgs e)
@@ -262,25 +273,32 @@ namespace OpenAiStudioVS.Completion
         {
             CancelInFlight();
             DismissSuggestion("view closed");
-            _view.TextBuffer.Changed -= OnTextBufferChanged;
-            _view.Caret.PositionChanged -= OnCaretPositionChanged;
-            _view.LayoutChanged -= OnLayoutChanged;
-            _view.Closed -= OnClosed;
+            _cache.Clear();
+            _layer = null;
+            if (_view != null)
+            {
+                _view.TextBuffer.Changed -= OnTextBufferChanged;
+                _view.Caret.PositionChanged -= OnCaretPositionChanged;
+                _view.LayoutChanged -= OnLayoutChanged;
+                _view.Closed -= OnClosed;
+                try { _view.Properties.RemoveProperty(PropertyKey); } catch { }
+            }
             SettingsStore.Instance.SettingsChanged -= OnSettingsChanged;
         }
 
         private void CancelInFlight()
         {
-            if (_cts != null)
+            CancellationTokenSource cts = _cts;
+            _cts = null;
+            if (cts != null)
             {
-                try { _cts.Cancel(); } catch { }
-                try { _cts.Dispose(); } catch { }
-                _cts = null;
+                try { cts.Cancel(); } catch { }
             }
         }
 
-        private async Task ScheduleAsync(int debounceMs, bool isManual, CancellationToken ct)
+        private async Task ScheduleAsync(int debounceMs, bool isManual, CancellationTokenSource cts)
         {
+            CancellationToken ct = cts.Token;
             try
             {
                 if (debounceMs > 0)
@@ -440,6 +458,14 @@ namespace OpenAiStudioVS.Completion
             catch (Exception ex)
             {
                 OutputLogger.Error("Completion", "Completion request failed.", ex);
+            }
+            finally
+            {
+                if (ReferenceEquals(_cts, cts))
+                {
+                    _cts = null;
+                }
+                cts.Dispose();
             }
         }
 

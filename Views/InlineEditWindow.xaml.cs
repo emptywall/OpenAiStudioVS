@@ -167,7 +167,9 @@ namespace OpenAiStudioVS.Views
             ProposedCodeTextBox.Clear();
             StatusTextBlock.Text = "正在调用 " + profile.ChatModel + " 生成修改...";
 
-            _cts = new CancellationTokenSource();
+            CancelRequest();
+            var cts = new CancellationTokenSource();
+            _cts = cts;
             var acc = new StringBuilder();
             int lastTick = 0;
 
@@ -212,7 +214,7 @@ namespace OpenAiStudioVS.Views
                         }
                     },
                     settings.ChatTimeoutSeconds,
-                    _cts.Token).ConfigureAwait(true);
+                    cts.Token).ConfigureAwait(true);
 
                 string cleaned = MarkdownCodeBlockParser.StripOuterCodeFence(turn.Content);
                 ProposedCodeTextBox.Text = cleaned;
@@ -233,19 +235,20 @@ namespace OpenAiStudioVS.Views
             {
                 GenerateButton.IsEnabled = true;
                 StopButton.IsEnabled = false;
-                if (_cts != null)
+                if (ReferenceEquals(_cts, cts))
                 {
-                    _cts.Dispose();
                     _cts = null;
                 }
+                cts.Dispose();
             }
         }
 
         private void CancelRequest()
         {
-            if (_cts != null && !_cts.IsCancellationRequested)
+            CancellationTokenSource cts = _cts;
+            if (cts != null && !cts.IsCancellationRequested)
             {
-                try { _cts.Cancel(); } catch { }
+                try { cts.Cancel(); } catch { }
             }
         }
     }

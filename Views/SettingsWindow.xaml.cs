@@ -24,6 +24,7 @@ namespace OpenAiStudioVS.Views
 
         private CustomSlashCommand _selectedCommand;
         private bool _suppressCommandSelectionSave;
+        private CancellationTokenSource _fetchCts;
 
         public SettingsWindow() : this(0)
         {
@@ -65,6 +66,17 @@ namespace OpenAiStudioVS.Views
             if (initialTabIndex >= 0 && initialTabIndex < MainTabControl.Items.Count)
             {
                 MainTabControl.SelectedIndex = initialTabIndex;
+            }
+
+            Closed += delegate { CancelFetch(); };
+        }
+
+        private void CancelFetch()
+        {
+            CancellationTokenSource cts = _fetchCts;
+            if (cts != null && !cts.IsCancellationRequested)
+            {
+                try { cts.Cancel(); } catch { }
             }
         }
 
@@ -245,6 +257,10 @@ namespace OpenAiStudioVS.Views
             bool useOllamaNative = CompletionModeComboBox.SelectedIndex == (int)CompletionApiMode.OllamaGenerateFim
                                    && baseUrl.IndexOf("/v1", StringComparison.OrdinalIgnoreCase) < 0;
 
+            CancelFetch();
+            var cts = new CancellationTokenSource();
+            _fetchCts = cts;
+
             FetchModelsButton.IsEnabled = false;
             StatusTextBlock.Text = "正在测试连接并拉取模型列表...";
 
@@ -252,7 +268,7 @@ namespace OpenAiStudioVS.Views
             {
                 try
                 {
-                    List<string> models = await _client.FetchModelsAsync(baseUrl, apiKey, extraHeaders, useOllamaNative, CancellationToken.None).ConfigureAwait(false);
+                    List<string> models = await _client.FetchModelsAsync(baseUrl, apiKey, extraHeaders, useOllamaNative, cts.Token).ConfigureAwait(false);
                     _ = Dispatcher.BeginInvoke(new Action(() =>
                     {
                         string prevChat = ChatModelComboBox.Text;
@@ -270,6 +286,10 @@ namespace OpenAiStudioVS.Views
                         FetchModelsButton.IsEnabled = true;
                     }));
                 }
+                catch (OperationCanceledException)
+                {
+                    // Window closed or superseded by a newer request.
+                }
                 catch (Exception ex)
                 {
                     _ = Dispatcher.BeginInvoke(new Action(() =>
@@ -277,6 +297,14 @@ namespace OpenAiStudioVS.Views
                         StatusTextBlock.Text = "连接失败：" + ex.Message;
                         FetchModelsButton.IsEnabled = true;
                     }));
+                }
+                finally
+                {
+                    if (ReferenceEquals(_fetchCts, cts))
+                    {
+                        _fetchCts = null;
+                    }
+                    cts.Dispose();
                 }
             });
         }

@@ -15,5 +15,14 @@ namespace OpenAiStudioVS.ToolWindows
             Control = new ChatToolWindowControl();
             Content = Control;
         }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                Control?.Cleanup();
+            }
+            base.Dispose(disposing);
+        }
     }
 }

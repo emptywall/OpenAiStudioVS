@@ -167,6 +167,9 @@ namespace OpenAiStudioVS.Services
                         if (!exited)
                         {
                             try { process.Kill(); } catch { }
+                            try { process.CancelOutputRead(); } catch { }
+                            try { process.CancelErrorRead(); } catch { }
+                            try { process.WaitForExit(1000); } catch { }
                             return new GitCommandResult { Ok = false, Error = "git 命令执行超时。" };
                         }
 

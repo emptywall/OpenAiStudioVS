@@ -283,6 +283,7 @@ namespace OpenAiStudioVS.Services
 
                 string tempDir = Path.Combine(Path.GetTempPath(), "OpenAiStudioVS", "diff");
                 Directory.CreateDirectory(tempDir);
+                CleanupStaleDiffTempFiles(tempDir);
 
                 string ext = Path.GetExtension(fileName);
                 if (string.IsNullOrEmpty(ext))
@@ -572,6 +573,32 @@ namespace OpenAiStudioVS.Services
 
             IVsEditorAdaptersFactoryService adapters = componentModel.GetService<IVsEditorAdaptersFactoryService>();
             return adapters == null ? null : adapters.GetWpfTextView(activeView);
+        }
+
+        private static void CleanupStaleDiffTempFiles(string tempDir)
+        {
+            try
+            {
+                DateTime cutoffUtc = DateTime.UtcNow.AddHours(-24);
+                foreach (string file in Directory.GetFiles(tempDir))
+                {
+                    try
+                    {
+                        if (File.GetLastWriteTimeUtc(file) < cutoffUtc)
+                        {
+                            File.Delete(file);
+                        }
+                    }
+                    catch
+                    {
+                        // Skip files currently locked by an open VS Diff window.
+                    }
+                }
+            }
+            catch
+            {
+                // Best-effort cleanup only.
+            }
         }
 
         private static void WriteFileSilentlyOnUIThread(string fullPath, string content)
