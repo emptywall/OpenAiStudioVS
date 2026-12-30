@@ -7,19 +7,22 @@
              Background="{DynamicResource {x:Static vsshell:VsBrushes.WindowKey}}"
              Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}"
              mc:Ignorable="d"
-             d:DesignHeight="640"
-             d:DesignWidth="420"
+             d:DesignHeight="680"
+             d:DesignWidth="440"
              Loaded="OnControlLoaded"
              Unloaded="OnControlUnloaded">
   <Grid Margin="8">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <!-- 顶部工具栏：模型配置 / 模式 / 新会话 / 设置 -->
+    <!-- Row 0: 顶部工具栏（模型 / 历史 / 新会话 / 设置 / 模式 / 当前会话标题） -->
     <Border Grid.Row="0" Padding="6" CornerRadius="4" Background="#14808080" BorderBrush="#33808080" BorderThickness="1" Margin="0,0,0,6">
       <StackPanel>
         <Grid Margin="0,0,0,6">
@@ -27,27 +30,37 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
           <ComboBox x:Name="ProfileComboBox"
                     Grid.Column="0"
-                    Margin="0,0,6,0"
+                    Margin="0,0,4,0"
                     Padding="4,2"
                     ToolTip="切换当前模型 / 网关配置"
                     SelectionChanged="OnProfileSelectionChanged" />
-          <Button x:Name="NewChatButton"
+          <Button x:Name="HistoryToggleButton"
                   Grid.Column="1"
-                  Content="新会话"
-                  Padding="8,3"
+                  Content="历史 (0)"
+                  Padding="7,3"
                   Margin="0,0,4,0"
+                  ToolTip="展开/收起历史会话列表（指令：/history）"
+                  Click="OnHistoryToggleClick" />
+          <Button x:Name="NewChatButton"
+                  Grid.Column="2"
+                  Content="新会话"
+                  Padding="7,3"
+                  Margin="0,0,4,0"
+                  ToolTip="新建会话（指令：/new）"
                   Click="OnNewChatClick" />
           <Button x:Name="SettingsButton"
-                  Grid.Column="2"
+                  Grid.Column="3"
                   Content="设置"
-                  Padding="8,3"
+                  Padding="7,3"
+                  ToolTip="打开模型与网关设置（指令：/settings）"
                   Click="OnSettingsClick" />
         </Grid>
 
-        <Grid>
+        <Grid Margin="0,0,0,4">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="130" />
@@ -72,11 +85,84 @@
                     Checked="OnAutoApplyChanged"
                     Unchecked="OnAutoApplyChanged" />
         </Grid>
+
+        <DockPanel>
+          <Button x:Name="RenameSessionButton"
+                  DockPanel.Dock="Right"
+                  Content="重命名"
+                  FontSize="11"
+                  Padding="6,1"
+                  Click="OnRenameSessionClick" />
+          <TextBlock x:Name="SessionTitleTextBlock"
+                     Text="会话：新会话"
+                     FontSize="11"
+                     Opacity="0.8"
+                     VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" />
+        </DockPanel>
       </StackPanel>
     </Border>
 
-    <!-- 上下文附带条 -->
-    <DockPanel Grid.Row="1" Margin="0,0,0,6" LastChildFill="True">
+    <!-- Row 1: 可折叠历史会话面板 -->
+    <Border x:Name="HistoryPanelBorder"
+            Grid.Row="1"
+            Visibility="Collapsed"
+            MaxHeight="230"
+            Padding="6"
+            Margin="0,0,0,6"
+            CornerRadius="4"
+            Background="#18808080"
+            BorderBrush="#440EA5E9"
+            BorderThickness="1">
+      <StackPanel>
+        <DockPanel Margin="0,0,0,5">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="HistoryRenameButton" Content="重命名" FontSize="11" Padding="6,2" Margin="4,0,0,0" Click="OnHistoryRenameClick" />
+            <Button x:Name="HistoryDeleteButton" Content="删除" FontSize="11" Padding="6,2" Margin="4,0,0,0" Click="OnHistoryDeleteClick" />
+          </StackPanel>
+          <CheckBox x:Name="CurrentSolutionOnlyCheckBox"
+                    DockPanel.Dock="Right"
+                    Content="仅当前方案"
+                    FontSize="11"
+                    VerticalAlignment="Center"
+                    Margin="6,0,0,0"
+                    Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}"
+                    Checked="OnHistoryFilterChanged"
+                    Unchecked="OnHistoryFilterChanged" />
+          <TextBox x:Name="HistorySearchTextBox"
+                   Padding="4,2"
+                   FontSize="11"
+                   ToolTip="按标题搜索历史会话"
+                   Background="{DynamicResource {x:Static vsshell:VsBrushes.WindowKey}}"
+                   Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}"
+                   BorderBrush="#44808080"
+                   TextChanged="OnHistorySearchTextChanged" />
+        </DockPanel>
+
+        <DockPanel x:Name="InlineRenamePanel" Visibility="Collapsed" Margin="0,0,0,5">
+          <Button x:Name="CancelRenameButton" DockPanel.Dock="Right" Content="取消" FontSize="11" Padding="6,2" Margin="4,0,0,0" Click="OnCancelRenameClick" />
+          <Button x:Name="ConfirmRenameButton" DockPanel.Dock="Right" Content="保存" FontSize="11" Padding="6,2" Margin="4,0,0,0" Click="OnConfirmRenameClick" />
+          <TextBox x:Name="RenameInputTextBox"
+                   Padding="4,2"
+                   FontSize="11"
+                   Background="{DynamicResource {x:Static vsshell:VsBrushes.WindowKey}}"
+                   Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}"
+                   BorderBrush="#660EA5E9"
+                   KeyDown="OnRenameInputKeyDown" />
+        </DockPanel>
+
+        <ListBox x:Name="SessionsListBox"
+                 MaxHeight="155"
+                 Background="{DynamicResource {x:Static vsshell:VsBrushes.WindowKey}}"
+                 Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}"
+                 BorderBrush="#33808080"
+                 FontSize="11"
+                 SelectionChanged="OnSessionsListSelectionChanged" />
+      </StackPanel>
+    </Border>
+
+    <!-- Row 2: 上下文附带条 -->
+    <DockPanel Grid.Row="2" Margin="0,0,0,6" LastChildFill="True">
       <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
         <CheckBox x:Name="IncludeFileCheckBox"
                   Content="附带当前文件"
@@ -89,7 +175,7 @@
                   Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}" />
       </StackPanel>
       <TextBlock x:Name="ActiveFileHintTextBlock"
-                 Text="提示：Enter 发送，Shift+Enter 换行"
+                 Text="支持 / 指令 与 @ 引用"
                  Opacity="0.65"
                  FontSize="11"
                  VerticalAlignment="Center"
@@ -97,15 +183,54 @@
                  HorizontalAlignment="Right" />
     </DockPanel>
 
-    <!-- 消息区 -->
-    <Border Grid.Row="2" BorderBrush="#2A808080" BorderThickness="1" CornerRadius="4" Margin="0,0,0,6">
+    <!-- Row 3: 消息区 -->
+    <Border Grid.Row="3" BorderBrush="#2A808080" BorderThickness="1" CornerRadius="4" Margin="0,0,0,6">
       <ScrollViewer x:Name="ChatScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="6">
         <StackPanel x:Name="MessagesPanel" />
       </ScrollViewer>
     </Border>
 
-    <!-- 输入区 -->
-    <Grid Grid.Row="3">
+    <!-- Row 4: / 指令与 @ 引用实时提示列表 -->
+    <Border x:Name="SuggestPopupBorder"
+            Grid.Row="4"
+            Visibility="Collapsed"
+            MaxHeight="190"
+            Padding="4"
+            Margin="0,0,0,4"
+            CornerRadius="4"
+            Background="#1E808080"
+            BorderBrush="#660EA5E9"
+            BorderThickness="1">
+      <DockPanel>
+        <TextBlock x:Name="SuggestHeaderTextBlock"
+                   DockPanel.Dock="Top"
+                   Text="提示（↑↓ 选择，Tab 补全，Enter 执行，Esc 关闭）"
+                   FontSize="10"
+                   Opacity="0.75"
+                   Margin="2,0,2,3" />
+        <ListBox x:Name="SuggestListBox"
+                 MaxHeight="155"
+                 FontSize="11"
+                 Background="{DynamicResource {x:Static vsshell:VsBrushes.WindowKey}}"
+                 Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}"
+                 BorderThickness="0"
+                 MouseLeftButtonUp="OnSuggestItemClick" />
+      </DockPanel>
+    </Border>
+
+    <!-- Row 5: 快捷指令按钮栏 -->
+    <WrapPanel Grid.Row="5" Margin="0,0,0,4">
+      <Button x:Name="QuickSlashButton" Content="/ 指令" FontSize="11" Padding="6,2" Margin="0,0,4,2" Click="OnQuickSlashClick" />
+      <Button x:Name="QuickMentionButton" Content="@ 引用文件" FontSize="11" Padding="6,2" Margin="0,0,4,2" Click="OnQuickMentionClick" />
+      <Button x:Name="QuickExplainButton" Content="解释" FontSize="11" Padding="6,2" Margin="0,0,4,2" Click="OnQuickExplainClick" />
+      <Button x:Name="QuickFixButton" Content="修复" FontSize="11" Padding="6,2" Margin="0,0,4,2" Click="OnQuickFixClick" />
+      <Button x:Name="QuickRefactorButton" Content="重构" FontSize="11" Padding="6,2" Margin="0,0,4,2" Click="OnQuickRefactorClick" />
+      <Button x:Name="QuickTestsButton" Content="单测" FontSize="11" Padding="6,2" Margin="0,0,4,2" Click="OnQuickTestsClick" />
+      <Button x:Name="QuickReviewButton" Content="审查" FontSize="11" Padding="6,2" Margin="0,0,4,2" Click="OnQuickReviewClick" />
+    </WrapPanel>
+
+    <!-- Row 6: 输入区 -->
+    <Grid Grid.Row="6">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
@@ -119,10 +244,12 @@
                VerticalScrollBarVisibility="Auto"
                Padding="6"
                Margin="0,0,0,6"
+               ToolTip="输入 / 查看指令，输入 @ 引用上下文或文件；Enter 发送，Shift+Enter 换行"
                Background="{DynamicResource {x:Static vsshell:VsBrushes.WindowKey}}"
                Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}"
                BorderBrush="#44808080"
-               KeyDown="OnPromptKeyDown" />
+               PreviewKeyDown="OnPromptPreviewKeyDown"
+               TextChanged="OnPromptTextChanged" />
       <DockPanel Grid.Row="1">
         <TextBlock x:Name="StatusTextBlock"
                    DockPanel.Dock="Left"

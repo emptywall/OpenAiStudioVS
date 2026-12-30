@@ -31,6 +31,53 @@ namespace OpenAiStudioVS.Services
             _onPendingEdit = onPendingEdit;
         }
 
+        public static List<string> ListRelativeFiles(string solutionRoot, int maxResults = 400)
+        {
+            var result = new List<string>();
+            if (string.IsNullOrWhiteSpace(solutionRoot) || !Directory.Exists(solutionRoot))
+            {
+                return result;
+            }
+
+            var helper = new WorkspaceToolExecutor(solutionRoot, false, null);
+            var absFiles = new List<string>();
+            helper.CollectFiles(solutionRoot, absFiles, Math.Max(1, Math.Min(1000, maxResults)));
+            for (int i = 0; i < absFiles.Count; i++)
+            {
+                result.Add(EditorService.GetRelativePath(solutionRoot, absFiles[i]));
+            }
+            return result;
+        }
+
+        public static string TryReadSafeFile(string solutionRoot, string relativePath, int maxChars = 16000)
+        {
+            if (string.IsNullOrWhiteSpace(solutionRoot) || string.IsNullOrWhiteSpace(relativePath))
+            {
+                return null;
+            }
+
+            try
+            {
+                var helper = new WorkspaceToolExecutor(solutionRoot, false, null);
+                string fullPath = helper.ResolveSafePath(relativePath);
+                if (!File.Exists(fullPath))
+                {
+                    return null;
+                }
+
+                string text = File.ReadAllText(fullPath, Encoding.UTF8);
+                if (text.Length > maxChars)
+                {
+                    text = text.Substring(0, maxChars) + "\n// ... (内容过长已截断)";
+                }
+                return text;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         public static JArray GetToolSchemas()
         {
             return new JArray

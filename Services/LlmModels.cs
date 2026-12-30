@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace OpenAiStudioVS.Services
@@ -17,6 +18,40 @@ namespace OpenAiStudioVS.Services
         public List<ToolCallInfo> ToolCalls { get; set; } = new List<ToolCallInfo>();
         public string ToolCallId { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
+
+        // UI display metadata persisted with session history (not sent on wire).
+        public string DisplayText { get; set; } = string.Empty;
+        public string ContextBadge { get; set; } = string.Empty;
+        public string ModelName { get; set; } = string.Empty;
+    }
+
+    public sealed class ChatSessionRecord
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Title { get; set; } = "新会话";
+        public string SolutionKey { get; set; } = "(global)";
+        public string Mode { get; set; } = "chat";
+        public string ProfileId { get; set; } = string.Empty;
+        public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+        public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+        public List<ChatMessage> Messages { get; set; } = new List<ChatMessage>();
+    }
+
+    public sealed class ChatSessionSummary
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Title { get; set; } = "新会话";
+        public string SolutionKey { get; set; } = "(global)";
+        public string Mode { get; set; } = "chat";
+        public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+        public int MessageCount { get; set; }
+
+        public override string ToString()
+        {
+            string modeLabel = string.Equals(Mode, "agent", StringComparison.OrdinalIgnoreCase) ? "[Agent]" : "[Chat]";
+            string timeLabel = UpdatedAtUtc.ToLocalTime().ToString("MM-dd HH:mm");
+            return string.Format("{0} {1}  ({2}条 · {3})", modeLabel, Title, MessageCount, timeLabel);
+        }
     }
 
     public sealed class ChatStreamDelta

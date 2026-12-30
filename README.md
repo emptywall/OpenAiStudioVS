@@ -8,10 +8,15 @@
 
 ## 核心功能
 
-1. **流式 AI 对话窗口（Chat）**
-   - 视图 → 其他窗口 → **OpenAI Studio 对话**（快捷键 `Ctrl+Alt+Y`）
-   - 支持 SSE 流式输出、DeepSeek / 推理模型 `reasoning_content` 思考过程折叠展示
-   - 自动附带当前打开文件 / 选中代码作为上下文
+1. **流式 AI 对话窗口（Chat）与多会话历史管理**
+   - 视图 → 其他窗口 → **OpenAI Studio 对话**（快捷键 `Ctrl+Alt+Y`），或从 **扩展 → OpenAI Studio** / 顶部 **OpenAI Studio** 工具栏打开
+   - 支持 SSE 流式输出、DeepSeek / 推理模型 `reasoning_content` / `reasoning` 思考过程折叠展示
+   - **本地持久化多会话管理**：每轮对话自动保存至 `%LOCALAPPDATA%\OpenAiStudioVS\sessions\`，重启 VS 自动恢复上次会话；点击顶栏 **历史 (N)** 可按标题搜索、筛选当前解决方案、切换、重命名或删除历史会话
+   - **`/` 斜杠指令实时提示与补全**：输入 `/`（或点快捷栏 **`/ 指令`**）弹出提示，支持 `↑↓` 选择、`Tab` 补全、`Enter` 执行、`Esc` 关闭：
+     - 动作指令：`/new`、`/clear`、`/history`、`/mode chat`、`/mode agent`、`/settings`、`/model [关键词]`、`/edit`、`/complete`、`/help`
+     - 快捷提示指令：`/explain`、`/fix`、`/refactor`、`/tests`、`/doc`、`/review`
+   - **`@` 上下文与工作区文件引用**：输入 `@`（或点 **`@ 引用文件`**）自动弹出 `@file`、`@selection`、`@workspace` 以及当前解决方案的模糊匹配文件（`@file:<相对路径>`），在普通对话模式下也会自动读取并注入文件内容
+   - 输入框上方附带常用快捷按钮栏（`/ 指令`、`@ 引用文件`、`解释`、`修复`、`重构`、`单测`、`审查`）
    - 每个回答代码块均提供：**复制**、**插入光标**、**替换选中**、**对比 Diff**（调用 VS 原生 `IVsDifferenceService`）
 
 2. **智能体模式（Agent 工具调用 + Diff 审批）**
