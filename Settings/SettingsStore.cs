@@ -99,6 +99,10 @@ namespace OpenAiStudioVS.Settings
             {
                 normalized.MaxHistoryMessages = 0;
             }
+            if (normalized.MaxAgentIterations < 0)
+            {
+                normalized.MaxAgentIterations = 0;
+            }
             if (normalized.Shortcuts == null)
             {
                 normalized.Shortcuts = ShortcutSettings.CreateDefault();
@@ -237,6 +241,10 @@ namespace OpenAiStudioVS.Settings
                 if (loaded.MaxHistoryMessages < 0)
                 {
                     loaded.MaxHistoryMessages = 0;
+                }
+                if (loaded.MaxAgentIterations < 0)
+                {
+                    loaded.MaxAgentIterations = 0;
                 }
 
                 return loaded;

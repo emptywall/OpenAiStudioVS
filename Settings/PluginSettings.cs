@@ -222,6 +222,7 @@ namespace OpenAiStudioVS.Settings
         public string CustomSystemPrompt { get; set; } = string.Empty;
         public bool AutoLoadProjectRules { get; set; } = true;
         public int MaxHistoryMessages { get; set; } = 40;
+        public int MaxAgentIterations { get; set; } = 25;
 
         public ModelProfile GetActiveProfile()
         {
@@ -258,7 +259,8 @@ namespace OpenAiStudioVS.Settings
                 CustomCommands = CustomCommands == null ? null : new List<CustomSlashCommand>(),
                 CustomSystemPrompt = CustomSystemPrompt ?? string.Empty,
                 AutoLoadProjectRules = AutoLoadProjectRules,
-                MaxHistoryMessages = MaxHistoryMessages
+                MaxHistoryMessages = MaxHistoryMessages,
+                MaxAgentIterations = MaxAgentIterations
             };
 
             if (Profiles != null)
@@ -374,7 +376,8 @@ namespace OpenAiStudioVS.Settings
                 CustomCommands = CreateDefaultCustomCommands(),
                 CustomSystemPrompt = string.Empty,
                 AutoLoadProjectRules = true,
-                MaxHistoryMessages = 40
+                MaxHistoryMessages = 40,
+                MaxAgentIterations = 25
             };
         }
     }

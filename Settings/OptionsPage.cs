@@ -57,6 +57,11 @@ namespace OpenAiStudioVS.Settings
         public bool EnableAgentAutoApply { get; set; } = false;
 
         [Category("智能体与日志")]
+        [DisplayName("Agent 单次最大执行步数")]
+        [Description("限制单次 Agent 任务的最多工具调用轮数，防止模型陷入死循环消耗额度；填 0 表示不限制（默认 25，可随时点击停止）。")]
+        public int MaxAgentIterations { get; set; } = 25;
+
+        [Category("智能体与日志")]
         [DisplayName("启用本地文件日志")]
         [Description("开启后日志将同时写入 %LOCALAPPDATA%\\OpenAiStudioVS\\plugin.log。")]
         public bool EnableFileLog { get; set; } = false;
@@ -74,6 +79,7 @@ namespace OpenAiStudioVS.Settings
             CompletionDebounceMs = settings.CompletionDebounceMs;
             MaxCompletionLines = settings.MaxCompletionLines;
             EnableAgentAutoApply = settings.EnableAgentAutoApply;
+            MaxAgentIterations = settings.MaxAgentIterations;
             EnableFileLog = settings.EnableFileLog;
             SendWithCtrlEnter = settings.Shortcuts != null && settings.Shortcuts.SendWithCtrlEnter;
             AutoLoadProjectRules = settings.AutoLoadProjectRules;
@@ -86,6 +92,7 @@ namespace OpenAiStudioVS.Settings
             settings.CompletionDebounceMs = CompletionDebounceMs;
             settings.MaxCompletionLines = MaxCompletionLines;
             settings.EnableAgentAutoApply = EnableAgentAutoApply;
+            settings.MaxAgentIterations = MaxAgentIterations < 0 ? 0 : MaxAgentIterations;
             settings.EnableFileLog = EnableFileLog;
             if (settings.Shortcuts == null)
             {

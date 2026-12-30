@@ -27,7 +27,7 @@ namespace OpenAiStudioVS
         public const int GroupToolsMenu = 0x1021;
 
         public const string ProductName = "OpenAI Studio";
-        public const string ProductVersion = "1.0.7";
+        public const string ProductVersion = "1.0.8";
         public const string ProductDescription = "OpenAI-compatible AI Chat, Agent, Inline Edit, and Multi-line FIM Code Completion for Visual Studio 2026 / 2022.";
     }
 }

@@ -23,8 +23,6 @@ namespace OpenAiStudioVS.ToolWindows
 {
     public partial class ChatToolWindowControl : UserControl
     {
-        private const int MaxAgentIterations = 25;
-
         private readonly LlmClient _client = new LlmClient();
         private readonly List<ChatMessage> _history = new List<ChatMessage>();
 
@@ -1374,6 +1372,7 @@ namespace OpenAiStudioVS.ToolWindows
                 }
                 sb.AppendLine("• 全局自定义系统提示词：" + (string.IsNullOrWhiteSpace(settings.CustomSystemPrompt) ? "(未设置)" : (settings.CustomSystemPrompt.Length + " 字符")));
                 sb.AppendLine("• 历史上下文上限：" + (settings.MaxHistoryMessages == 0 ? "不限制" : (settings.MaxHistoryMessages + " 条")));
+                sb.AppendLine("• Agent 单次最大步数：" + (settings.MaxAgentIterations == 0 ? "不限制" : (settings.MaxAgentIterations + " 步")));
                 AppendInfoCard(sb.ToString().TrimEnd());
                 return true;
             }
@@ -1591,8 +1590,8 @@ namespace OpenAiStudioVS.ToolWindows
                 bool hitIterationLimit = false;
                 string lastStreamError = string.Empty;
 
-                int iterations = agentMode ? MaxAgentIterations : 1;
-                for (int step = 0; step < iterations; step++)
+                int maxIterations = agentMode ? Math.Max(0, settings.MaxAgentIterations) : 1;
+                for (int step = 0; maxIterations == 0 || step < maxIterations; step++)
                 {
                     ct.ThrowIfCancellationRequested();
                     StatusTextBlock.Text = agentMode && step > 0
@@ -1688,7 +1687,7 @@ namespace OpenAiStudioVS.ToolWindows
                         });
                     }
 
-                    if (step == iterations - 1)
+                    if (maxIterations > 0 && step == maxIterations - 1)
                     {
                         hitIterationLimit = true;
                     }
@@ -1723,10 +1722,11 @@ namespace OpenAiStudioVS.ToolWindows
                 else if (hitIterationLimit)
                 {
                     AppendContinueWarningCard(
-                        "Agent 已达到单次最大工具调用步数上限（" + MaxAgentIterations + " 步），任务可能尚未收尾。可点击下方按钮继续执行。",
+                        "Agent 已达到单次最大工具调用步数上限（" + maxIterations + " 步），任务可能尚未收尾。可在“设置 → 规则与高级”调整上限（填 0 不限制）。",
                         "继续执行",
-                        false);
-                    StatusTextBlock.Text = "达到 Agent 最大步数上限 (" + MaxAgentIterations + ")";
+                        false,
+                        true);
+                    StatusTextBlock.Text = "达到 Agent 最大步数上限 (" + maxIterations + ")";
                 }
                 else
                 {
@@ -2648,7 +2648,7 @@ namespace OpenAiStudioVS.ToolWindows
             ScrollToBottom();
         }
 
-        private void AppendContinueWarningCard(string message, string continueButtonText, bool showSetUnlimitedButton)
+        private void AppendContinueWarningCard(string message, string continueButtonText, bool showSetUnlimitedButton, bool showUnlimitedStepsButton = false)
         {
             var stack = new StackPanel();
             stack.Children.Add(new TextBlock
@@ -2679,6 +2679,33 @@ namespace OpenAiStudioVS.ToolWindows
                 }
             };
             actions.Children.Add(continueBtn);
+
+            if (showUnlimitedStepsButton)
+            {
+                var unlimitedStepsBtn = MakeSmallButton("设为不限制 (0) 并继续", null);
+                unlimitedStepsBtn.Padding = new Thickness(9, 3, 9, 3);
+                unlimitedStepsBtn.Click += delegate
+                {
+                    if (_isBusy)
+                    {
+                        return;
+                    }
+                    PluginSettings current = SettingsStore.Instance.Current;
+                    current.MaxAgentIterations = 0;
+                    SettingsStore.Instance.Save(current);
+                    _ = ExecuteConversationTurnAsync(
+                        "设为不限制 (0) 并继续",
+                        "请从刚才中断的地方继续完成，不要重复已经输出的内容。",
+                        null,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        new List<string>());
+                };
+                actions.Children.Add(unlimitedStepsBtn);
+            }
 
             if (showSetUnlimitedButton)
             {

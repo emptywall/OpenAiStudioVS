@@ -56,6 +56,7 @@ namespace OpenAiStudioVS.Views
             DebounceTextBox.Text = _working.CompletionDebounceMs.ToString(CultureInfo.InvariantCulture);
             MaxLinesTextBox.Text = _working.MaxCompletionLines.ToString(CultureInfo.InvariantCulture);
             MaxHistoryMessagesTextBox.Text = _working.MaxHistoryMessages.ToString(CultureInfo.InvariantCulture);
+            MaxAgentIterationsTextBox.Text = _working.MaxAgentIterations.ToString(CultureInfo.InvariantCulture);
             EnableAutoApplyCheckBox.IsChecked = _working.EnableAgentAutoApply;
             EnableFileLogCheckBox.IsChecked = _working.EnableFileLog;
             AutoLoadProjectRulesCheckBox.IsChecked = _working.AutoLoadProjectRules;
@@ -636,6 +637,10 @@ namespace OpenAiStudioVS.Views
             if (int.TryParse(MaxHistoryMessagesTextBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxHistory) && maxHistory >= 0)
             {
                 _working.MaxHistoryMessages = maxHistory;
+            }
+            if (int.TryParse(MaxAgentIterationsTextBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxAgentSteps) && maxAgentSteps >= 0)
+            {
+                _working.MaxAgentIterations = maxAgentSteps;
             }
 
             SettingsStore.Instance.Save(_working);

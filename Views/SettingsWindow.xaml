@@ -366,6 +366,7 @@
                   <RowDefinition Height="Auto" />
                   <RowDefinition Height="Auto" />
                   <RowDefinition Height="Auto" />
+                  <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <CheckBox x:Name="EnableAutoCompletionCheckBox" Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3"
@@ -382,10 +383,14 @@
                 <TextBox x:Name="MaxHistoryMessagesTextBox" Grid.Row="3" Grid.Column="1" Margin="0,4" />
                 <TextBlock Grid.Row="3" Grid.Column="2" Text="0 = 不限制（默认 40）" VerticalAlignment="Center" Margin="10,0,0,0" Opacity="0.6" FontSize="11" />
 
-                <CheckBox x:Name="EnableAutoApplyCheckBox" Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="2"
+                <TextBlock Grid.Row="4" Grid.Column="0" Text="Agent 最大执行步数：" VerticalAlignment="Center" Margin="0,5" Opacity="0.82" />
+                <TextBox x:Name="MaxAgentIterationsTextBox" Grid.Row="4" Grid.Column="1" Margin="0,4" />
+                <TextBlock Grid.Row="4" Grid.Column="2" Text="0 = 不限制（默认 25，防死循环）" VerticalAlignment="Center" Margin="10,0,0,0" Opacity="0.6" FontSize="11" />
+
+                <CheckBox x:Name="EnableAutoApplyCheckBox" Grid.Row="5" Grid.Column="0" Grid.ColumnSpan="2"
                           Content="Agent 默认自动应用修改"
                           Margin="0,8,0,2" />
-                <CheckBox x:Name="EnableFileLogCheckBox" Grid.Row="4" Grid.Column="2"
+                <CheckBox x:Name="EnableFileLogCheckBox" Grid.Row="5" Grid.Column="2"
                           Content="启用本地文件日志"
                           Margin="10,8,0,2" />
               </Grid>
