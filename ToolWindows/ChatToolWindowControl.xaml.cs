@@ -459,7 +459,7 @@ namespace OpenAiStudioVS.ToolWindows
                 Text = "欢迎使用 OpenAI Studio for Visual Studio。\n" +
                        "• 点击右上角“设置”接入 DeepSeek / New API / LiteLLM / OpenRouter / 本地 Ollama 等第三方模型与网关。\n" +
                        "• 切换到“智能体 Agent”模式后，AI 可自动检索工作区文件并生成 Diff 卡片供你审阅应用。\n" +
-                       "• 快捷键：Ctrl+Alt+A 对话 | Ctrl+Alt+K 内联修改 | Ctrl+Alt+L 触发补全 | Tab 接受灰字。",
+                       "• 快捷键：Ctrl+Alt+Y 对话 | Ctrl+Shift+Alt+K 内联修改 | Ctrl+Shift+Alt+L 触发补全 | Tab 接受灰字。",
                 TextWrapping = TextWrapping.Wrap,
                 Opacity = 0.8,
                 LineHeight = 20

@@ -9,7 +9,7 @@
 ## 核心功能
 
 1. **流式 AI 对话窗口（Chat）**
-   - 视图 → 其他窗口 → **OpenAI Studio 对话**（快捷键 `Ctrl+Alt+A`）
+   - 视图 → 其他窗口 → **OpenAI Studio 对话**（快捷键 `Ctrl+Alt+Y`）
    - 支持 SSE 流式输出、DeepSeek / 推理模型 `reasoning_content` 思考过程折叠展示
    - 自动附带当前打开文件 / 选中代码作为上下文
    - 每个回答代码块均提供：**复制**、**插入光标**、**替换选中**、**对比 Diff**（调用 VS 原生 `IVsDifferenceService`）
@@ -21,7 +21,7 @@
    - 目标文件已在 VS 中打开时直接修改 `ITextBuffer`，**原生支持 `Ctrl+Z` 撤销**
 
 3. **内联选中代码修改（Inline Edit）**
-   - 编辑器右键 → **AI 修改选中代码**（快捷键 `Ctrl+Alt+K`）
+   - 编辑器右键 → **AI 修改选中代码**（快捷键 `Ctrl+Shift+Alt+K`）
    - 流式预览修改结果，可手动微调、调用 VS Diff 窗口对比后一键应用
 
 4. **多行幽灵文本代码补全（Inline Ghost-Text / FIM）**
@@ -31,7 +31,7 @@
      - `OpenAI Chat FIM`（`/chat/completions`，通用性最好）
      - `OpenAI Legacy FIM`（`/completions` + `suffix`）
      - `Ollama 原生 FIM`（`/api/generate` + `suffix`，推荐搭配 `qwen2.5-coder:1.5b` / `deepseek-coder` / `starcoder2`）
-   - 快捷键：`Tab` 接受全部 · `Ctrl+Right` 逐词接受 · `Esc` 取消 · `Ctrl+Alt+L` 手动触发
+   - 快捷键：`Tab` 接受全部 · `Ctrl+Right` 逐词接受 · `Esc` 取消 · `Ctrl+Shift+Alt+L` 手动触发
    - 内置线程安全 LRU 缓存（64 条）和严格视图过滤（仅附加到真实代码文档主视图）
 
 5. **多模型 / 多网关安全配置**
@@ -57,9 +57,9 @@
 
 | 功能 | 快捷键 | 作用域 |
 | --- | --- | --- |
-| 打开 OpenAI Studio 对话窗口 | `Ctrl+Alt+A` | 全局 |
-| AI 修改选中代码 | `Ctrl+Alt+K` | 文本编辑器 |
-| 手动触发行内代码补全 | `Ctrl+Alt+L` | 文本编辑器 |
+| 打开 OpenAI Studio 对话窗口 | `Ctrl+Alt+Y` | 全局 |
+| AI 修改选中代码 | `Ctrl+Shift+Alt+K` | 文本编辑器 |
+| 手动触发行内代码补全 | `Ctrl+Shift+Alt+L` | 文本编辑器 |
 | 接受全部幽灵文本补全 | `Tab` | 补全激活时 |
 | 逐词接受幽灵文本补全 | `Ctrl+Right` | 补全激活时 |
 | 取消幽灵文本补全 | `Esc` | 补全激活时 |

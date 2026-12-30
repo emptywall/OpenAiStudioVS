@@ -337,6 +337,12 @@ namespace OpenAiStudioVS.Completion
                 {
                     filePath = doc.FilePath ?? string.Empty;
                 }
+                else if (_view.TextDataModel != null &&
+                         _view.TextDataModel.DocumentBuffer != null &&
+                         _view.TextDataModel.DocumentBuffer.Properties.TryGetProperty(typeof(ITextDocument), out ITextDocument modelDoc))
+                {
+                    filePath = modelDoc.FilePath ?? string.Empty;
+                }
                 string languageName = _view.TextBuffer.ContentType == null ? "code" : _view.TextBuffer.ContentType.TypeName;
                 ITrackingPoint anchor = snapshot.CreateTrackingPoint(caretPos, PointTrackingMode.Negative);
 
@@ -365,6 +371,7 @@ namespace OpenAiStudioVS.Completion
                     return;
                 }
 
+                OutputLogger.Info("Completion", "Requesting completion model=" + modelKey + " mode=" + profile.CompletionMode + " manual=" + isManual);
                 await StatusBarHelper.SetAsync("OpenAI Studio: 正在生成代码补全...").ConfigureAwait(false);
                 string rawCompletion;
                 try
@@ -377,7 +384,7 @@ namespace OpenAiStudioVS.Completion
                         LanguageName = languageName,
                         MaxTokens = profile.MaxCompletionTokens,
                         MaxLines = settings.MaxCompletionLines,
-                        StopSequences = new List<string> { "```", "\n\n\n" }
+                        StopSequences = new List<string> { "\n\n\n" }
                     };
 
                     rawCompletion = await _client.GetCompletionAsync(
@@ -393,6 +400,7 @@ namespace OpenAiStudioVS.Completion
 
                 ct.ThrowIfCancellationRequested();
 
+                int rawLen = rawCompletion == null ? 0 : rawCompletion.Length;
                 string cleaned = CompletionPostProcessor.Clean(
                     rawCompletion,
                     lineBefore,
@@ -400,6 +408,8 @@ namespace OpenAiStudioVS.Completion
                     suffix,
                     settings.MaxCompletionLines,
                     lineBreak);
+                int cleanedLen = cleaned == null ? 0 : cleaned.Length;
+                OutputLogger.Info("Completion", "Response rawLen=" + rawLen + " cleanedLen=" + cleanedLen);
 
                 if (string.IsNullOrEmpty(cleaned))
                 {
@@ -448,11 +458,13 @@ namespace OpenAiStudioVS.Completion
             {
                 _extraLineCount = newExtraLines;
                 InvalidateLineTransform(anchor);
+                RedrawGhost();
             }
             else
             {
                 RedrawGhost();
             }
+            OutputLogger.Info("Completion", "Rendered ghost text len=" + text.Length + " lines=" + lines.Length);
         }
 
         private void EnsureLayer()
@@ -474,19 +486,30 @@ namespace OpenAiStudioVS.Completion
 
         private void InvalidateLineTransform(ITrackingPoint anchor)
         {
+            if (anchor == null)
+            {
+                return;
+            }
+
             try
             {
                 int pos = Math.Max(0, Math.Min(anchor.GetPosition(_view.TextSnapshot), _view.TextSnapshot.Length));
-                ITextSnapshotLine line = _view.TextSnapshot.GetLineFromPosition(pos);
+                var anchorPoint = new SnapshotPoint(_view.TextSnapshot, pos);
+                ITextViewLine anchorLine = _view.GetTextViewLineContainingBufferPosition(anchorPoint);
+                if (anchorLine == null)
+                {
+                    return;
+                }
+
+                // Keep the line at its current viewport-relative Y position while re-querying BottomSpace.
                 _view.DisplayTextLineContainingBufferPosition(
-                    line.Start,
-                    0,
+                    anchorPoint,
+                    anchorLine.Top - _view.ViewportTop,
                     ViewRelativePosition.Top);
             }
-            catch
+            catch (Exception ex)
             {
-                // Fall back to direct redraw if line is outside viewport.
-                RedrawGhost();
+                OutputLogger.Error("Completion", "Failed to invalidate line transform.", ex);
             }
         }
 

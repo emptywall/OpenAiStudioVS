@@ -127,13 +127,13 @@
   <KeyBindings>
     <KeyBinding guid="guidOpenAiStudioCmdSet" id="cmdidShowChatWindow"
                 editor="guidVSStd97"
-                mod1="Control Alt" key1="A" />
+                mod1="Control Alt" key1="Y" />
     <KeyBinding guid="guidOpenAiStudioCmdSet" id="cmdidInlineEdit"
                 editor="guidTextEditorFactory"
-                mod1="Control Alt" key1="K" />
+                mod1="Control Shift Alt" key1="K" />
     <KeyBinding guid="guidOpenAiStudioCmdSet" id="cmdidTriggerCompletion"
                 editor="guidTextEditorFactory"
-                mod1="Control Alt" key1="L" />
+                mod1="Control Shift Alt" key1="L" />
   </KeyBindings>
 
   <Symbols>
