@@ -341,6 +341,24 @@ namespace OpenAiStudioVS.Completion
                 ITrackingPoint anchor = snapshot.CreateTrackingPoint(caretPos, PointTrackingMode.Negative);
 
                 string modelKey = profile.EffectiveCompletionModel;
+                string compBaseUrl = profile.EffectiveCompletionBaseUrl ?? string.Empty;
+                bool isLocalEndpoint =
+                    compBaseUrl.IndexOf("localhost", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    compBaseUrl.IndexOf("127.0.0.1", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (string.IsNullOrWhiteSpace(profile.EffectiveCompletionApiKey) && !isLocalEndpoint)
+                {
+                    if (isManual)
+                    {
+                        OutputLogger.Warn("Completion", "No API key configured for remote endpoint: " + compBaseUrl);
+                        await StatusBarHelper.SetAsync("OpenAI Studio: 请先配置 API Key（扩展 → OpenAI Studio → 模型设置）").ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        OutputLogger.Info("Completion", "Skipped auto completion: API key is empty for " + compBaseUrl);
+                    }
+                    return;
+                }
+
                 if (_cache.TryGet(profile.Id, modelKey, prefix, suffix, out string cached))
                 {
                     ShowSuggestion(anchor, cached);

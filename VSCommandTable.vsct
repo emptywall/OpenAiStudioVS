@@ -6,12 +6,38 @@
   <Extern href="vsshlids.h" />
 
   <Commands package="guidOpenAiStudioPackage">
+    <Menus>
+      <!-- 默认停靠的工具栏：OpenAI Studio -->
+      <Menu guid="guidOpenAiStudioCmdSet" id="idToolbar" type="Toolbar">
+        <CommandFlag>DefaultDocked</CommandFlag>
+        <Strings>
+          <ButtonText>OpenAI Studio</ButtonText>
+          <CommandName>OpenAI Studio</CommandName>
+        </Strings>
+      </Menu>
+
+      <!-- 扩展 → OpenAI Studio 子菜单 -->
+      <Menu guid="guidOpenAiStudioCmdSet" id="idExtensionsMenu" priority="0x0600" type="Menu">
+        <Parent guid="guidSHLMainMenu" id="IDG_VS_MM_TOOLSADDINS" />
+        <Strings>
+          <ButtonText>OpenAI Studio</ButtonText>
+          <CommandName>OpenAI Studio</CommandName>
+        </Strings>
+      </Menu>
+    </Menus>
+
     <Groups>
       <Group guid="guidOpenAiStudioCmdSet" id="grpEditorContextMenu" priority="0x0100">
         <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_CODEWIN" />
       </Group>
       <Group guid="guidOpenAiStudioCmdSet" id="grpToolsMenu" priority="0x0200">
         <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_TOOLS" />
+      </Group>
+      <Group guid="guidOpenAiStudioCmdSet" id="grpToolbarCommands" priority="0x0000">
+        <Parent guid="guidOpenAiStudioCmdSet" id="idToolbar" />
+      </Group>
+      <Group guid="guidOpenAiStudioCmdSet" id="grpExtensionsSubMenu" priority="0x0100">
+        <Parent guid="guidOpenAiStudioCmdSet" id="idExtensionsMenu" />
       </Group>
     </Groups>
 
@@ -72,6 +98,32 @@
     </Bitmaps>
   </Commands>
 
+  <!-- 将已有命令同时放置到 OpenAI Studio 工具栏和 扩展 → OpenAI Studio 子菜单 -->
+  <CommandPlacements>
+    <CommandPlacement guid="guidOpenAiStudioCmdSet" id="cmdidShowChatWindow" priority="0x0100">
+      <Parent guid="guidOpenAiStudioCmdSet" id="grpToolbarCommands" />
+    </CommandPlacement>
+    <CommandPlacement guid="guidOpenAiStudioCmdSet" id="cmdidOpenSettings" priority="0x0110">
+      <Parent guid="guidOpenAiStudioCmdSet" id="grpToolbarCommands" />
+    </CommandPlacement>
+
+    <CommandPlacement guid="guidOpenAiStudioCmdSet" id="cmdidShowChatWindow" priority="0x0100">
+      <Parent guid="guidOpenAiStudioCmdSet" id="grpExtensionsSubMenu" />
+    </CommandPlacement>
+    <CommandPlacement guid="guidOpenAiStudioCmdSet" id="cmdidInlineEdit" priority="0x0110">
+      <Parent guid="guidOpenAiStudioCmdSet" id="grpExtensionsSubMenu" />
+    </CommandPlacement>
+    <CommandPlacement guid="guidOpenAiStudioCmdSet" id="cmdidExplainCode" priority="0x0120">
+      <Parent guid="guidOpenAiStudioCmdSet" id="grpExtensionsSubMenu" />
+    </CommandPlacement>
+    <CommandPlacement guid="guidOpenAiStudioCmdSet" id="cmdidTriggerCompletion" priority="0x0130">
+      <Parent guid="guidOpenAiStudioCmdSet" id="grpExtensionsSubMenu" />
+    </CommandPlacement>
+    <CommandPlacement guid="guidOpenAiStudioCmdSet" id="cmdidOpenSettings" priority="0x0140">
+      <Parent guid="guidOpenAiStudioCmdSet" id="grpExtensionsSubMenu" />
+    </CommandPlacement>
+  </CommandPlacements>
+
   <KeyBindings>
     <KeyBinding guid="guidOpenAiStudioCmdSet" id="cmdidShowChatWindow"
                 editor="guidVSStd97"
@@ -94,8 +146,12 @@
       <IDSymbol name="cmdidExplainCode" value="0x0102" />
       <IDSymbol name="cmdidTriggerCompletion" value="0x0103" />
       <IDSymbol name="cmdidOpenSettings" value="0x0104" />
+      <IDSymbol name="idToolbar" value="0x1000" />
+      <IDSymbol name="idExtensionsMenu" value="0x1001" />
       <IDSymbol name="grpEditorContextMenu" value="0x1020" />
       <IDSymbol name="grpToolsMenu" value="0x1021" />
+      <IDSymbol name="grpToolbarCommands" value="0x1022" />
+      <IDSymbol name="grpExtensionsSubMenu" value="0x1023" />
     </GuidSymbol>
 
     <GuidSymbol name="guidImages" value="{c9a2b8d6-be8d-4f43-a61a-e237f849db06}">

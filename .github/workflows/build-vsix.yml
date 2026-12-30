@@ -29,12 +29,80 @@ jobs:
       - name: Verify VSIX output
         shell: pwsh
         run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
           $vsix = Get-ChildItem -Path "bin\Release" -Filter "*.vsix" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $vsix) {
             Write-Error "No .vsix file found under bin\Release"
             exit 1
           }
           Write-Host "Built: $($vsix.FullName) ($([math]::Round($vsix.Length / 1KB, 1)) KB)"
+
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($vsix.FullName)
+          try {
+            Write-Host "=== VSIX Entries ==="
+            $entryNames = @()
+            foreach ($e in $zip.Entries) {
+              Write-Host "  $($e.FullName) ($($e.Length) bytes)"
+              $entryNames += $e.FullName
+            }
+
+            $manifestEntry = $zip.GetEntry("extension.vsixmanifest")
+            if (-not $manifestEntry) { throw "Missing extension.vsixmanifest in VSIX" }
+            $sr = New-Object System.IO.StreamReader($manifestEntry.Open())
+            $manifestText = $sr.ReadToEnd()
+            $sr.Close()
+            if ($manifestText -notmatch "Microsoft\.VisualStudio\.VsPackage") { throw "extension.vsixmanifest missing VsPackage asset" }
+            if ($manifestText -notmatch "Microsoft\.VisualStudio\.MefComponent") { throw "extension.vsixmanifest missing MefComponent asset" }
+
+            $pkgdefEntry = $zip.GetEntry("OpenAiStudioVS.pkgdef")
+            if (-not $pkgdefEntry) { throw "Missing OpenAiStudioVS.pkgdef in VSIX" }
+            $sr = New-Object System.IO.StreamReader($pkgdefEntry.Open())
+            $pkgdefText = $sr.ReadToEnd()
+            $sr.Close()
+            Write-Host "=== OpenAiStudioVS.pkgdef ==="
+            Write-Host $pkgdefText
+            foreach ($needle in @("e4b7c2d1-6f38-4a9e-b1c5-9d82a3f4e601", "Menus.ctmenu", "a6d9e4f3-8b5a-4c10-93e7-bf04c516a803")) {
+              if ($pkgdefText -notmatch [regex]::Escape($needle)) {
+                throw "OpenAiStudioVS.pkgdef missing expected token: $needle"
+              }
+            }
+
+            $dllEntry = $zip.GetEntry("OpenAiStudioVS.dll")
+            if (-not $dllEntry) { throw "Missing OpenAiStudioVS.dll in VSIX" }
+            $tmpDll = Join-Path $env:TEMP "OpenAiStudioVS.inspect.dll"
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($dllEntry, $tmpDll, $true)
+            $bytes = [System.IO.File]::ReadAllBytes($tmpDll)
+            $asm = [System.Reflection.Assembly]::Load($bytes)
+            $resNames = $asm.GetManifestResourceNames()
+            Write-Host "=== Embedded Manifest Resources ==="
+            foreach ($rn in $resNames) { Write-Host "  $rn" }
+
+            $foundMenu = $false
+            if ($resNames -contains "Menus.ctmenu") {
+              $foundMenu = $true
+            }
+            foreach ($rn in $resNames) {
+              if ($rn -eq "VSPackage.resources" -or $rn -like "*.VSPackage.resources") {
+                $stream = $asm.GetManifestResourceStream($rn)
+                $reader = New-Object System.Resources.ResourceReader($stream)
+                $keys = @()
+                foreach ($entry in $reader) {
+                  $keys += $entry.Key
+                  if ($entry.Key -eq "Menus.ctmenu") { $foundMenu = $true }
+                }
+                $reader.Close()
+                Write-Host "  Keys inside ${rn}: $($keys -join ', ')"
+              }
+            }
+
+            if (-not $foundMenu) {
+              throw "Menus.ctmenu was NOT embedded in OpenAiStudioVS.dll (neither standalone nor inside VSPackage.resources)!"
+            }
+            Write-Host "VERIFIED: VSIX contains pkgdef, VsPackage, MefComponent, and Menus.ctmenu."
+          }
+          finally {
+            $zip.Dispose()
+          }
 
       - name: Upload VSIX artifact
         uses: actions/upload-artifact@v4

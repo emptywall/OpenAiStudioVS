@@ -4,8 +4,8 @@
                  xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
     <Identity Id="OpenAiStudioVS.e4b7c2d1-6f38-4a9e-b1c5-9d82a3f4e601"
-              Version="1.0.0"
-              Language="zh-CN"
+              Version="1.0.1"
+              Language="en-US"
               Publisher="OpenAiStudioVS" />
     <DisplayName>OpenAI Studio for Visual Studio</DisplayName>
     <Description xml:space="preserve">开源 AI 编程助手插件，支持 Visual Studio 2026 与 Visual Studio 2022。可自由接入任意 OpenAI 兼容 API、第三方网关（New API / LiteLLM / OpenRouter）、DeepSeek 及本地 Ollama，提供流式对话、思考过程折叠、Agent 工具调用与文件 Diff 审批、选中代码内联修改以及多行幽灵文本（FIM）代码补全。</Description>
