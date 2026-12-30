@@ -2,13 +2,27 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vsshell="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0"
-        Title="AI 修改选中代码 — OpenAI Studio"
-        Width="760"
-        Height="560"
+        Title="AI 内联修改 — OpenAI Studio"
+        Width="820"
+        Height="590"
+        MinWidth="640"
+        MinHeight="440"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource {x:Static vsshell:VsBrushes.WindowKey}}"
-        Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}">
-  <Grid Margin="12">
+        Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}"
+        FontFamily="Segoe UI, Microsoft YaHei UI"
+        FontSize="12.5"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="pack://application:,,,/OpenAiStudioVS;component/Themes/ModernStyles.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
+
+  <Grid Margin="14,12,14,12">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
@@ -16,106 +30,145 @@
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <DockPanel Grid.Row="0" Margin="0,0,0,8">
-      <TextBlock x:Name="TargetInfoTextBlock"
-                 DockPanel.Dock="Left"
-                 FontWeight="SemiBold"
-                 VerticalAlignment="Center" />
-      <ComboBox x:Name="ProfileComboBox"
-                DockPanel.Dock="Right"
-                Width="260"
-                Padding="4,2"
-                SelectionChanged="OnProfileSelectionChanged" />
-    </DockPanel>
-
-    <StackPanel Grid.Row="1" Margin="0,0,0,8">
-      <TextBlock Text="修改指令（例如：添加空值校验并补充中文注释 / 重构为 async-await）：" Margin="0,0,0,4" Opacity="0.85" />
+    <!-- 顶部目标文件与模型栏 -->
+    <Border Grid.Row="0"
+            CornerRadius="8"
+            Background="#0F808080"
+            BorderBrush="#24808080"
+            BorderThickness="1"
+            Padding="10,7"
+            Margin="0,0,0,10">
       <DockPanel>
-        <Button x:Name="GenerateButton"
-                DockPanel.Dock="Right"
-                Content="生成修改"
-                Padding="16,4"
-                Margin="6,0,0,0"
-                FontWeight="SemiBold"
-                Click="OnGenerateClick" />
-        <TextBox x:Name="InstructionTextBox"
-                 MinHeight="30"
-                 Padding="6,4"
-                 Background="{DynamicResource {x:Static vsshell:VsBrushes.WindowKey}}"
-                 Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}"
-                 BorderBrush="#44808080"
-                 KeyDown="OnInstructionKeyDown" />
+        <ComboBox x:Name="ProfileComboBox"
+                  DockPanel.Dock="Right"
+                  Width="260"
+                  FontSize="11.5"
+                  SelectionChanged="OnProfileSelectionChanged" />
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Border CornerRadius="4" Padding="6,1.5" Background="#FF0EA5E9" Margin="0,0,8,0">
+            <TextBlock Text="内联修改" FontSize="10.5" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+          </Border>
+          <TextBlock x:Name="TargetInfoTextBlock"
+                     FontWeight="SemiBold"
+                     FontSize="12"
+                     VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" />
+        </StackPanel>
       </DockPanel>
-    </StackPanel>
+    </Border>
 
-    <Grid Grid.Row="2" Margin="0,0,0,10">
+    <!-- 修改指令输入卡片 -->
+    <Border Grid.Row="1"
+            CornerRadius="8"
+            Background="#12808080"
+            BorderBrush="#32808080"
+            BorderThickness="1"
+            Padding="10,8"
+            Margin="0,0,0,10">
+      <StackPanel>
+        <TextBlock Text="修改指令（例如：添加空值校验并补充中文注释 / 重构为 async-await）"
+                   FontSize="11.5"
+                   Opacity="0.72"
+                   Margin="0,0,0,6" />
+        <DockPanel>
+          <Button x:Name="GenerateButton"
+                  DockPanel.Dock="Right"
+                  Style="{StaticResource PrimaryButton}"
+                  Content="生成修改"
+                  Padding="16,5"
+                  Margin="8,0,0,0"
+                  Click="OnGenerateClick" />
+          <TextBox x:Name="InstructionTextBox"
+                   MinHeight="32"
+                   Padding="8,5"
+                   KeyDown="OnInstructionKeyDown" />
+        </DockPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- 左右对比代码卡片 -->
+    <Grid Grid.Row="2" Margin="0,0,0,12">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
-        <ColumnDefinition Width="8" />
+        <ColumnDefinition Width="10" />
         <ColumnDefinition Width="*" />
       </Grid.ColumnDefinitions>
 
-      <DockPanel Grid.Column="0">
-        <TextBlock DockPanel.Dock="Top" Text="原始代码" FontSize="11" Opacity="0.75" Margin="0,0,0,4" />
-        <TextBox x:Name="OriginalCodeTextBox"
-                 IsReadOnly="True"
-                 FontFamily="Consolas, Cascadia Mono, Courier New"
-                 FontSize="12"
-                 AcceptsReturn="True"
-                 HorizontalScrollBarVisibility="Auto"
-                 VerticalScrollBarVisibility="Auto"
-                 Background="#18808080"
-                 Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}"
-                 BorderBrush="#33808080"
-                 Padding="6" />
-      </DockPanel>
+      <Border Grid.Column="0" CornerRadius="8" Background="#20000000" BorderBrush="#2C808080" BorderThickness="1">
+        <DockPanel>
+          <Border DockPanel.Dock="Top" CornerRadius="7,7,0,0" Background="#16808080" BorderBrush="#24808080" BorderThickness="0,0,0,1" Padding="10,5">
+            <StackPanel Orientation="Horizontal">
+              <Border Width="7" Height="7" CornerRadius="3.5" Background="#88808080" Margin="0,0,6,0" VerticalAlignment="Center" />
+              <TextBlock Text="原始代码" FontSize="11.5" FontWeight="SemiBold" Opacity="0.78" />
+            </StackPanel>
+          </Border>
+          <TextBox x:Name="OriginalCodeTextBox"
+                   Style="{StaticResource BorderlessTextBox}"
+                   IsReadOnly="True"
+                   FontFamily="Consolas, Cascadia Mono, Courier New"
+                   FontSize="12"
+                   AcceptsReturn="True"
+                   HorizontalScrollBarVisibility="Auto"
+                   VerticalScrollBarVisibility="Auto"
+                   Padding="9,8" />
+        </DockPanel>
+      </Border>
 
-      <DockPanel Grid.Column="2">
-        <TextBlock DockPanel.Dock="Top" Text="AI 生成的新代码（可直接微调）" FontSize="11" Opacity="0.75" Margin="0,0,0,4" />
-        <TextBox x:Name="ProposedCodeTextBox"
-                 FontFamily="Consolas, Cascadia Mono, Courier New"
-                 FontSize="12"
-                 AcceptsReturn="True"
-                 HorizontalScrollBarVisibility="Auto"
-                 VerticalScrollBarVisibility="Auto"
-                 Background="{DynamicResource {x:Static vsshell:VsBrushes.WindowKey}}"
-                 Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}"
-                 BorderBrush="#440EA5E9"
-                 Padding="6" />
-      </DockPanel>
+      <Border Grid.Column="2" CornerRadius="8" Background="#1E000000" BorderBrush="#550EA5E9" BorderThickness="1">
+        <DockPanel>
+          <Border DockPanel.Dock="Top" CornerRadius="7,7,0,0" Background="#1E0EA5E9" BorderBrush="#380EA5E9" BorderThickness="0,0,0,1" Padding="10,5">
+            <StackPanel Orientation="Horizontal">
+              <Border Width="7" Height="7" CornerRadius="3.5" Background="#FF0EA5E9" Margin="0,0,6,0" VerticalAlignment="Center" />
+              <TextBlock Text="AI 建议代码（可直接微调）" FontSize="11.5" FontWeight="SemiBold" />
+            </StackPanel>
+          </Border>
+          <TextBox x:Name="ProposedCodeTextBox"
+                   Style="{StaticResource BorderlessTextBox}"
+                   FontFamily="Consolas, Cascadia Mono, Courier New"
+                   FontSize="12"
+                   AcceptsReturn="True"
+                   HorizontalScrollBarVisibility="Auto"
+                   VerticalScrollBarVisibility="Auto"
+                   Padding="9,8" />
+        </DockPanel>
+      </Border>
     </Grid>
 
+    <!-- 底部操作栏 -->
     <DockPanel Grid.Row="3">
-      <TextBlock x:Name="StatusTextBlock"
-                 DockPanel.Dock="Left"
-                 Text="就绪"
-                 Opacity="0.75"
-                 VerticalAlignment="Center" />
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
         <Button x:Name="StopButton"
+                Style="{StaticResource DangerButton}"
                 Content="停止"
-                Padding="12,4"
+                Padding="12,5"
                 Margin="0,0,6,0"
                 IsEnabled="False"
                 Click="OnStopClick" />
         <Button x:Name="DiffButton"
                 Content="查看 VS Diff"
-                Padding="12,4"
+                Padding="12,5"
                 Margin="0,0,6,0"
                 IsEnabled="False"
                 Click="OnDiffClick" />
         <Button x:Name="ApplyButton"
+                Style="{StaticResource PrimaryButton}"
                 Content="应用修改 (支持 Ctrl+Z)"
-                Padding="14,4"
+                Padding="16,5"
                 Margin="0,0,6,0"
-                FontWeight="SemiBold"
                 IsEnabled="False"
                 Click="OnApplyClick" />
         <Button x:Name="CloseButton"
+                Style="{StaticResource GhostButton}"
                 Content="关闭"
-                Padding="12,4"
+                Padding="12,5"
                 Click="OnCloseClick" />
       </StackPanel>
+      <TextBlock x:Name="StatusTextBlock"
+                 Text="就绪"
+                 Opacity="0.68"
+                 FontSize="11.5"
+                 VerticalAlignment="Center"
+                 TextTrimming="CharacterEllipsis" />
     </DockPanel>
   </Grid>
 </Window>

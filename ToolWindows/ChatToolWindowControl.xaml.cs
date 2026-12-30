@@ -1917,43 +1917,133 @@ namespace OpenAiStudioVS.ToolWindows
 
         // ---------------------- UI Card Builders ----------------------
 
+        private Style TryFindStyle(string key)
+        {
+            return TryFindResource(key) as Style;
+        }
+
+        private void ForwardMouseWheelToChatScroll(object sender, MouseWheelEventArgs e)
+        {
+            if (e.Handled || ChatScrollViewer == null)
+            {
+                return;
+            }
+
+            e.Handled = true;
+            var eventArg = new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+            {
+                RoutedEvent = UIElement.MouseWheelEvent,
+                Source = sender
+            };
+            ChatScrollViewer.RaiseEvent(eventArg);
+        }
+
+        private Border CreateTagPill(string label, Color rgb)
+        {
+            return new Border
+            {
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(6, 1.5, 6, 1.5),
+                Margin = new Thickness(0, 0, 4, 3),
+                Background = new SolidColorBrush(Color.FromArgb(34, rgb.R, rgb.G, rgb.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(80, rgb.R, rgb.G, rgb.B)),
+                BorderThickness = new Thickness(1),
+                Child = new TextBlock
+                {
+                    Text = label,
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(rgb)
+                }
+            };
+        }
+
         private void AppendWelcomeCard()
         {
-            var tb = new TextBlock
+            var stack = new StackPanel();
+
+            var topRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+            topRow.Children.Add(new Border
             {
-                Text = "欢迎使用 OpenAI Studio for Visual Studio (v" + PackageGuids.ProductVersion + ")。\n" +
-                       "• 多会话管理：点击顶栏“历史”搜索/切换/重命名/导出 Markdown（自动本地持久化）。\n" +
-                       "• `/` 指令与自定义模板：支持内置 /fix-errors /commit /export /shortcuts /rules，可在“设置 → 自定义指令”新增模板。\n" +
-                       "• `@` 上下文引用：@file / @selection / @workspace / @errors / @git / @file:路径。\n" +
-                       "• 全局快捷键：Ctrl+Alt+Y 对话 | Ctrl+Shift+Alt+K 内联修改 | Ctrl+Shift+Alt+L 触发补全 | Tab 接受灰字。",
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(7, 2, 7, 2),
+                Margin = new Thickness(0, 0, 8, 0),
+                Background = new SolidColorBrush(Color.FromRgb(14, 165, 233)),
+                Child = new TextBlock
+                {
+                    Text = "AI",
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = Brushes.White
+                }
+            });
+            topRow.Children.Add(new TextBlock
+            {
+                Text = "OpenAI Studio  v" + PackageGuids.ProductVersion,
+                FontSize = 13.5,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            stack.Children.Add(topRow);
+
+            stack.Children.Add(new TextBlock
+            {
+                Text = "接入任意 OpenAI 兼容网关、DeepSeek 或本地 Ollama。支持流式对话、Agent 工具修改、代码 Diff 审批与多行 FIM 补全。",
                 TextWrapping = TextWrapping.Wrap,
-                Opacity = 0.82,
-                LineHeight = 20
-            };
+                Opacity = 0.78,
+                FontSize = 12,
+                LineHeight = 19,
+                Margin = new Thickness(0, 0, 0, 10)
+            });
+
+            var starters = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+            starters.Children.Add(MakeStarterChip("解释当前代码", "/explain "));
+            starters.Children.Add(MakeStarterChip("修复 VS 编译报错", "/fix-errors "));
+            starters.Children.Add(MakeStarterChip("生成 Git Commit", "/commit "));
+            starters.Children.Add(MakeStarterChip("代码审查 Review", "/review "));
+            stack.Children.Add(starters);
+
+            stack.Children.Add(new TextBlock
+            {
+                Text = "Ctrl+Alt+Y 对话 · Ctrl+Shift+Alt+K 内联修改 · Ctrl+Shift+Alt+L 补全 · Tab 接受灰字",
+                TextWrapping = TextWrapping.Wrap,
+                Opacity = 0.56,
+                FontSize = 10.5
+            });
 
             var border = new Border
             {
-                Padding = new Thickness(10),
-                Margin = new Thickness(0, 0, 0, 8),
-                CornerRadius = new CornerRadius(6),
-                Background = new SolidColorBrush(Color.FromArgb(24, 14, 165, 233)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(80, 14, 165, 233)),
+                Padding = new Thickness(14, 12, 14, 12),
+                Margin = new Thickness(0, 2, 0, 10),
+                CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(Color.FromArgb(20, 14, 165, 233)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(62, 14, 165, 233)),
                 BorderThickness = new Thickness(1),
-                Child = tb
+                Child = stack
             };
             MessagesPanel.Children.Add(border);
+        }
+
+        private Button MakeStarterChip(string label, string command)
+        {
+            var btn = new Button
+            {
+                Content = label,
+                Style = TryFindStyle("ChipButton"),
+                Margin = new Thickness(0, 0, 5, 5),
+                Padding = new Thickness(9, 4, 9, 4)
+            };
+            btn.Click += delegate { InsertAndFocusQuickCommand(command); };
+            return btn;
         }
 
         private void AppendUserCard(string text, string contextBadge, int historyIndex)
         {
             var stack = new StackPanel();
-            var header = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
+            var header = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
             var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             DockPanel.SetDock(actions, Dock.Right);
 
-            var copyBtn = MakeSmallButton("复制");
-            copyBtn.FontSize = 10;
-            copyBtn.Padding = new Thickness(5, 1, 5, 1);
+            var copyBtn = MakeSmallButton("复制", "GhostButton");
             copyBtn.Click += delegate
             {
                 Clipboard.SetText(text ?? string.Empty);
@@ -1963,9 +2053,7 @@ namespace OpenAiStudioVS.ToolWindows
 
             if (historyIndex >= 0)
             {
-                var editResendBtn = MakeSmallButton("编辑重发");
-                editResendBtn.FontSize = 10;
-                editResendBtn.Padding = new Thickness(5, 1, 5, 1);
+                var editResendBtn = MakeSmallButton("编辑重发", "GhostButton");
                 editResendBtn.Click += delegate
                 {
                     if (_isBusy)
@@ -2002,39 +2090,40 @@ namespace OpenAiStudioVS.ToolWindows
                 Text = "你",
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 11,
-                Opacity = 0.75,
+                Opacity = 0.72,
                 VerticalAlignment = VerticalAlignment.Center
             });
             stack.Children.Add(header);
 
             if (!string.IsNullOrEmpty(contextBadge))
             {
-                stack.Children.Add(new TextBlock
+                var badgeWrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+                string[] parts = contextBadge.Split(new[] { " · " }, StringSplitOptions.RemoveEmptyEntries);
+                for (int i = 0; i < parts.Length; i++)
                 {
-                    Text = contextBadge,
-                    FontSize = 10,
-                    Foreground = new SolidColorBrush(Color.FromRgb(14, 165, 233)),
-                    Margin = new Thickness(0, 0, 0, 4)
-                });
+                    badgeWrap.Children.Add(CreateTagPill(parts[i], Color.FromRgb(14, 165, 233)));
+                }
+                stack.Children.Add(badgeWrap);
             }
 
-            stack.Children.Add(new TextBox
+            var msgBox = new TextBox
             {
                 Text = text,
                 IsReadOnly = true,
-                BorderThickness = new Thickness(0),
-                Background = Brushes.Transparent,
-                Foreground = Foreground,
+                Style = TryFindStyle("BorderlessTextBox"),
+                FontSize = 12.5,
                 TextWrapping = TextWrapping.Wrap
-            });
+            };
+            msgBox.PreviewMouseWheel += ForwardMouseWheelToChatScroll;
+            stack.Children.Add(msgBox);
 
             var card = new Border
             {
-                Padding = new Thickness(9),
-                Margin = new Thickness(16, 0, 0, 8),
-                CornerRadius = new CornerRadius(6),
-                Background = new SolidColorBrush(Color.FromArgb(30, 56, 113, 225)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(80, 56, 113, 225)),
+                Padding = new Thickness(11, 9, 11, 9),
+                Margin = new Thickness(26, 0, 0, 10),
+                CornerRadius = new CornerRadius(10, 10, 3, 10),
+                Background = new SolidColorBrush(Color.FromArgb(26, 14, 165, 233)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(72, 14, 165, 233)),
                 BorderThickness = new Thickness(1),
                 Child = stack
             };
@@ -2054,36 +2143,55 @@ namespace OpenAiStudioVS.ToolWindows
         private AssistantCardRefs CreateStreamingAssistantCard(string modelName)
         {
             var rootStack = new StackPanel();
-            rootStack.Children.Add(new TextBlock
+
+            var hdr = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+            hdr.Children.Add(new Border
             {
-                Text = "AI · " + modelName,
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(5, 1, 5, 1),
+                Margin = new Thickness(0, 0, 6, 0),
+                Background = new SolidColorBrush(Color.FromRgb(14, 165, 233)),
+                Child = new TextBlock
+                {
+                    Text = "AI",
+                    FontSize = 9.5,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = Brushes.White
+                }
+            });
+            hdr.Children.Add(new TextBlock
+            {
+                Text = modelName,
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 11,
-                Opacity = 0.75,
-                Margin = new Thickness(0, 0, 0, 4)
+                Opacity = 0.72,
+                VerticalAlignment = VerticalAlignment.Center
             });
+            rootStack.Children.Add(hdr);
 
             var reasoningBox = new TextBox
             {
                 IsReadOnly = true,
-                BorderThickness = new Thickness(0),
-                Background = Brushes.Transparent,
-                Foreground = Foreground,
-                Opacity = 0.75,
-                FontSize = 11,
+                Style = TryFindStyle("BorderlessTextBox"),
+                Opacity = 0.78,
+                FontSize = 11.5,
                 TextWrapping = TextWrapping.Wrap
             };
+            reasoningBox.PreviewMouseWheel += ForwardMouseWheelToChatScroll;
             var reasoningExpander = new Expander
             {
                 Header = "思考过程",
                 IsExpanded = false,
                 Visibility = Visibility.Collapsed,
-                Margin = new Thickness(0, 0, 0, 6),
+                Margin = new Thickness(0, 0, 0, 7),
+                FontSize = 11,
                 Content = new Border
                 {
-                    Padding = new Thickness(6),
-                    Background = new SolidColorBrush(Color.FromArgb(18, 128, 128, 128)),
-                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(9, 6, 8, 6),
+                    Background = new SolidColorBrush(Color.FromArgb(16, 128, 128, 128)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(110, 14, 165, 233)),
+                    BorderThickness = new Thickness(2.5, 0, 0, 0),
+                    CornerRadius = new CornerRadius(0, 5, 5, 0),
                     Child = reasoningBox
                 }
             };
@@ -2094,29 +2202,29 @@ namespace OpenAiStudioVS.ToolWindows
             {
                 Text = "正在生成...",
                 IsReadOnly = true,
-                BorderThickness = new Thickness(0),
-                Background = Brushes.Transparent,
-                Foreground = Foreground,
+                Style = TryFindStyle("BorderlessTextBox"),
+                FontSize = 12.5,
                 TextWrapping = TextWrapping.Wrap
             };
+            streamingBox.PreviewMouseWheel += ForwardMouseWheelToChatScroll;
             bodyPanel.Children.Add(streamingBox);
             rootStack.Children.Add(bodyPanel);
 
             var footerPanel = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
-                Margin = new Thickness(0, 4, 0, 0),
+                Margin = new Thickness(0, 6, 0, 0),
                 Visibility = Visibility.Collapsed
             };
             rootStack.Children.Add(footerPanel);
 
             var card = new Border
             {
-                Padding = new Thickness(9),
-                Margin = new Thickness(0, 0, 8, 8),
-                CornerRadius = new CornerRadius(6),
-                Background = new SolidColorBrush(Color.FromArgb(20, 128, 128, 128)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(64, 128, 128, 128)),
+                Padding = new Thickness(11, 9, 11, 9),
+                Margin = new Thickness(0, 0, 4, 10),
+                CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(Color.FromArgb(14, 128, 128, 128)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(36, 128, 128, 128)),
                 BorderThickness = new Thickness(1),
                 Child = rootStack
             };
@@ -2163,7 +2271,7 @@ namespace OpenAiStudioVS.ToolWindows
                 card.BodyPanel.Children.Add(new TextBlock
                 {
                     Text = string.IsNullOrEmpty(content) ? "(模型仅发起了工具调用)" : content,
-                    Opacity = 0.7,
+                    Opacity = 0.65,
                     FontStyle = FontStyles.Italic,
                     TextWrapping = TextWrapping.Wrap
                 });
@@ -2174,16 +2282,9 @@ namespace OpenAiStudioVS.ToolWindows
                 {
                     if (!seg.IsCodeBlock)
                     {
-                        card.BodyPanel.Children.Add(new TextBox
-                        {
-                            Text = seg.Content,
-                            IsReadOnly = true,
-                            BorderThickness = new Thickness(0),
-                            Background = Brushes.Transparent,
-                            Foreground = Foreground,
-                            TextWrapping = TextWrapping.Wrap,
-                            Margin = new Thickness(0, 0, 0, 6)
-                        });
+                        var md = MarkdownBlockRenderer.CreateMarkdownBlock(seg.Content, Foreground, ForwardMouseWheelToChatScroll);
+                        md.Margin = new Thickness(0, 0, 0, 4);
+                        card.BodyPanel.Children.Add(md);
                     }
                     else
                     {
@@ -2193,9 +2294,7 @@ namespace OpenAiStudioVS.ToolWindows
             }
 
             card.FooterPanel.Children.Clear();
-            var copyAllBtn = MakeSmallButton("复制全文");
-            copyAllBtn.FontSize = 10;
-            copyAllBtn.Padding = new Thickness(6, 1, 6, 1);
+            var copyAllBtn = MakeSmallButton("复制全文", "GhostButton");
             copyAllBtn.Click += delegate
             {
                 Clipboard.SetText(content ?? string.Empty);
@@ -2205,9 +2304,7 @@ namespace OpenAiStudioVS.ToolWindows
 
             if (historyIndex >= 0)
             {
-                var regenBtn = MakeSmallButton("重新生成");
-                regenBtn.FontSize = 10;
-                regenBtn.Padding = new Thickness(6, 1, 6, 1);
+                var regenBtn = MakeSmallButton("重新生成", "GhostButton");
                 regenBtn.Click += delegate
                 {
                     if (!_isBusy)
@@ -2225,33 +2322,35 @@ namespace OpenAiStudioVS.ToolWindows
         private UIElement BuildCodeBlockCard(string language, string code)
         {
             var outer = new StackPanel();
-            var header = new DockPanel
-            {
-                Margin = new Thickness(0, 0, 0, 4)
-            };
 
+            var header = new DockPanel { Margin = new Thickness(0) };
             header.Children.Add(new TextBlock
             {
-                Text = string.IsNullOrWhiteSpace(language) ? "code" : language,
+                Text = string.IsNullOrWhiteSpace(language) ? "code" : language.ToLowerInvariant(),
+                FontFamily = new FontFamily("Consolas, Cascadia Mono, Courier New"),
                 FontSize = 11,
                 FontWeight = FontWeights.SemiBold,
-                Opacity = 0.75,
+                Opacity = 0.78,
                 VerticalAlignment = VerticalAlignment.Center
             });
 
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             DockPanel.SetDock(buttons, Dock.Right);
 
-            var copyBtn = MakeSmallButton("复制");
+            var copyBtn = MakeSmallButton("复制", "GhostButton");
+            copyBtn.ToolTip = "复制此代码块";
             copyBtn.Click += delegate { Clipboard.SetText(code ?? string.Empty); StatusTextBlock.Text = "已复制代码"; };
 
-            var insertBtn = MakeSmallButton("插入光标");
+            var insertBtn = MakeSmallButton("插入", "GhostButton");
+            insertBtn.ToolTip = "插入到当前编辑器光标位置";
             insertBtn.Click += delegate { _ = EditorService.InsertAtCaretAsync(code); StatusTextBlock.Text = "已插入光标位置"; };
 
-            var replaceBtn = MakeSmallButton("替换选中");
+            var replaceBtn = MakeSmallButton("替换", "GhostButton");
+            replaceBtn.ToolTip = "替换编辑器中选中的代码";
             replaceBtn.Click += delegate { _ = EditorService.ReplaceSelectionAsync(code); StatusTextBlock.Text = "已替换选中代码"; };
 
-            var diffBtn = MakeSmallButton("对比 Diff");
+            var diffBtn = MakeSmallButton("Diff", "GhostButton");
+            diffBtn.ToolTip = "在 Visual Studio Diff 窗口对比差异";
             diffBtn.Click += delegate
             {
                 _ = ThreadHelper.JoinableTaskFactory.RunAsync(async delegate
@@ -2268,30 +2367,37 @@ namespace OpenAiStudioVS.ToolWindows
             buttons.Children.Add(replaceBtn);
             buttons.Children.Add(diffBtn);
             header.Children.Add(buttons);
-            outer.Children.Add(header);
 
-            outer.Children.Add(new TextBox
+            outer.Children.Add(new Border
+            {
+                Padding = new Thickness(9, 4, 6, 4),
+                CornerRadius = new CornerRadius(7, 7, 0, 0),
+                Background = new SolidColorBrush(Color.FromArgb(24, 128, 128, 128)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(36, 128, 128, 128)),
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Child = header
+            });
+
+            var codeBox = new TextBox
             {
                 Text = code,
                 IsReadOnly = true,
+                Style = TryFindStyle("BorderlessTextBox"),
                 FontFamily = new FontFamily("Consolas, Cascadia Mono, Courier New"),
-                FontSize = 12,
+                FontSize = 11.8,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                Background = new SolidColorBrush(Color.FromArgb(26, 0, 0, 0)),
-                Foreground = Foreground,
-                BorderBrush = new SolidColorBrush(Color.FromArgb(50, 128, 128, 128)),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(6)
-            });
+                Padding = new Thickness(9, 7, 9, 8)
+            };
+            codeBox.PreviewMouseWheel += ForwardMouseWheelToChatScroll;
+            outer.Children.Add(codeBox);
 
             return new Border
             {
-                Margin = new Thickness(0, 2, 0, 8),
-                Padding = new Thickness(6),
-                CornerRadius = new CornerRadius(4),
-                Background = new SolidColorBrush(Color.FromArgb(16, 128, 128, 128)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(60, 128, 128, 128)),
+                Margin = new Thickness(0, 4, 0, 8),
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(Color.FromArgb(36, 0, 0, 0)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(46, 128, 128, 128)),
                 BorderThickness = new Thickness(1),
                 Child = outer
             };
@@ -2300,36 +2406,38 @@ namespace OpenAiStudioVS.ToolWindows
         private void AppendToolCallBadge(ToolCallInfo call, string resultJson)
         {
             string argsText = call.Arguments ?? string.Empty;
-            string shortSummary = call.Name + (argsText.Length == 0 ? string.Empty : (" " + (argsText.Length > 100 ? argsText.Substring(0, 100) + "..." : argsText)));
+            string shortSummary = call.Name + (argsText.Length == 0 ? string.Empty : ("  " + (argsText.Length > 90 ? argsText.Substring(0, 90) + "..." : argsText)));
             string shortResult = resultJson != null && resultJson.Length > 1200 ? resultJson.Substring(0, 1200) + "..." : resultJson;
+
+            var resBox = new TextBox
+            {
+                Text = shortResult,
+                IsReadOnly = true,
+                Style = TryFindStyle("BorderlessTextBox"),
+                FontFamily = new FontFamily("Consolas, Courier New"),
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+                Opacity = 0.85,
+                Padding = new Thickness(4, 2, 4, 2)
+            };
+            resBox.PreviewMouseWheel += ForwardMouseWheelToChatScroll;
 
             var expander = new Expander
             {
-                Header = "工具调用: " + shortSummary,
+                Header = "工具  " + shortSummary,
                 FontSize = 11,
                 IsExpanded = false,
-                Content = new TextBox
-                {
-                    Text = shortResult,
-                    IsReadOnly = true,
-                    FontFamily = new FontFamily("Consolas, Courier New"),
-                    FontSize = 11,
-                    TextWrapping = TextWrapping.Wrap,
-                    BorderThickness = new Thickness(0),
-                    Background = Brushes.Transparent,
-                    Foreground = Foreground,
-                    Opacity = 0.85
-                }
+                Content = resBox
             };
 
             MessagesPanel.Children.Add(new Border
             {
-                Margin = new Thickness(0, 0, 8, 6),
-                Padding = new Thickness(6, 4, 6, 4),
-                CornerRadius = new CornerRadius(4),
+                Margin = new Thickness(0, 0, 4, 7),
+                Padding = new Thickness(8, 5, 8, 5),
+                CornerRadius = new CornerRadius(7),
                 Background = new SolidColorBrush(Color.FromArgb(20, 16, 185, 129)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(70, 16, 185, 129)),
-                BorderThickness = new Thickness(1),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(80, 16, 185, 129)),
+                BorderThickness = new Thickness(3, 1, 1, 1),
                 Child = expander
             });
             ScrollToBottom();
@@ -2337,12 +2445,13 @@ namespace OpenAiStudioVS.ToolWindows
 
         private void AppendPendingEditCard(PendingFileEdit edit)
         {
+            Color accentRgb = edit.IsApplied ? Color.FromRgb(16, 185, 129) : Color.FromRgb(245, 158, 11);
             var statusLabel = new TextBlock
             {
                 Text = edit.IsApplied ? "已自动应用修改" : (edit.IsNewFile ? "待确认：新建文件" : "待确认：修改文件"),
                 FontSize = 11,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(edit.IsApplied ? Color.FromRgb(22, 163, 74) : Color.FromRgb(217, 119, 6))
+                Foreground = new SolidColorBrush(accentRgb)
             };
 
             var stack = new StackPanel();
@@ -2351,11 +2460,13 @@ namespace OpenAiStudioVS.ToolWindows
             {
                 Text = edit.RelativePath + (string.IsNullOrWhiteSpace(edit.Explanation) ? string.Empty : (" — " + edit.Explanation)),
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 2, 0, 6)
+                FontSize = 12,
+                Margin = new Thickness(0, 3, 0, 8)
             });
 
             var actions = new StackPanel { Orientation = Orientation.Horizontal };
-            var diffBtn = MakeSmallButton("查看 VS Diff");
+            var diffBtn = MakeSmallButton("查看 VS Diff", null);
+            diffBtn.Padding = new Thickness(9, 3, 9, 3);
             diffBtn.Click += delegate
             {
                 _ = EditorService.OpenDiffPreviewAsync("Agent Diff: " + edit.RelativePath, edit.RelativePath, edit.OriginalContent, edit.ProposedContent);
@@ -2364,8 +2475,10 @@ namespace OpenAiStudioVS.ToolWindows
 
             if (!edit.IsApplied)
             {
-                var applyBtn = MakeSmallButton("应用修改");
-                var ignoreBtn = MakeSmallButton("忽略");
+                var applyBtn = MakeSmallButton("应用修改", "PrimaryButton");
+                applyBtn.Padding = new Thickness(10, 3, 10, 3);
+                var ignoreBtn = MakeSmallButton("忽略", "GhostButton");
+                ignoreBtn.Padding = new Thickness(8, 3, 8, 3);
 
                 applyBtn.Click += delegate
                 {
@@ -2374,7 +2487,7 @@ namespace OpenAiStudioVS.ToolWindows
                         bool ok = await EditorService.ApplyFileEditAsync(edit);
                         await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                         statusLabel.Text = ok ? "已应用修改（打开的文档支持 Ctrl+Z 撤销）" : "应用失败，请查看输出日志";
-                        statusLabel.Foreground = new SolidColorBrush(ok ? Color.FromRgb(22, 163, 74) : Color.FromRgb(220, 38, 38));
+                        statusLabel.Foreground = new SolidColorBrush(ok ? Color.FromRgb(16, 185, 129) : Color.FromRgb(239, 68, 68));
                         applyBtn.IsEnabled = !ok;
                         ignoreBtn.IsEnabled = !ok;
                     });
@@ -2397,12 +2510,12 @@ namespace OpenAiStudioVS.ToolWindows
 
             MessagesPanel.Children.Add(new Border
             {
-                Margin = new Thickness(0, 0, 8, 8),
-                Padding = new Thickness(8),
-                CornerRadius = new CornerRadius(6),
-                Background = new SolidColorBrush(Color.FromArgb(24, 217, 119, 6)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(90, 217, 119, 6)),
-                BorderThickness = new Thickness(1),
+                Margin = new Thickness(0, 0, 4, 10),
+                Padding = new Thickness(10, 8, 10, 8),
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(Color.FromArgb(20, accentRgb.R, accentRgb.G, accentRgb.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(95, accentRgb.R, accentRgb.G, accentRgb.B)),
+                BorderThickness = new Thickness(3, 1, 1, 1),
                 Child = stack
             });
             ScrollToBottom();
@@ -2410,17 +2523,26 @@ namespace OpenAiStudioVS.ToolWindows
 
         private void AppendInfoCard(string message)
         {
-            MessagesPanel.Children.Add(new TextBox
+            var infoBox = new TextBox
             {
                 Text = message,
                 IsReadOnly = true,
-                BorderThickness = new Thickness(0),
-                Background = Brushes.Transparent,
-                Foreground = Foreground,
-                Opacity = 0.78,
-                FontSize = 11,
-                Margin = new Thickness(4, 0, 4, 8),
+                Style = TryFindStyle("BorderlessTextBox"),
+                Opacity = 0.84,
+                FontSize = 11.5,
                 TextWrapping = TextWrapping.Wrap
+            };
+            infoBox.PreviewMouseWheel += ForwardMouseWheelToChatScroll;
+
+            MessagesPanel.Children.Add(new Border
+            {
+                Margin = new Thickness(0, 0, 4, 8),
+                Padding = new Thickness(10, 7, 10, 7),
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(Color.FromArgb(16, 14, 165, 233)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(80, 14, 165, 233)),
+                BorderThickness = new Thickness(3, 1, 1, 1),
+                Child = infoBox
             });
             ScrollToBottom();
         }
@@ -2432,11 +2554,13 @@ namespace OpenAiStudioVS.ToolWindows
             {
                 Text = message,
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 0, 0, 6)
+                FontSize = 12,
+                Margin = new Thickness(0, 0, 0, 8)
             });
 
             var actions = new StackPanel { Orientation = Orientation.Horizontal };
-            var continueBtn = MakeSmallButton(continueButtonText);
+            var continueBtn = MakeSmallButton(continueButtonText, "PrimaryButton");
+            continueBtn.Padding = new Thickness(10, 3, 10, 3);
             continueBtn.Click += delegate
             {
                 if (!_isBusy)
@@ -2457,7 +2581,8 @@ namespace OpenAiStudioVS.ToolWindows
 
             if (showSetUnlimitedButton)
             {
-                var unlimitedBtn = MakeSmallButton("设为不限制 (0) 并继续");
+                var unlimitedBtn = MakeSmallButton("设为不限制 (0) 并继续", null);
+                unlimitedBtn.Padding = new Thickness(9, 3, 9, 3);
                 unlimitedBtn.Click += delegate
                 {
                     if (_isBusy)
@@ -2489,12 +2614,12 @@ namespace OpenAiStudioVS.ToolWindows
 
             MessagesPanel.Children.Add(new Border
             {
-                Margin = new Thickness(0, 0, 8, 8),
-                Padding = new Thickness(8),
-                CornerRadius = new CornerRadius(4),
-                Background = new SolidColorBrush(Color.FromArgb(26, 217, 119, 6)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(100, 217, 119, 6)),
-                BorderThickness = new Thickness(1),
+                Margin = new Thickness(0, 0, 4, 10),
+                Padding = new Thickness(10, 8, 10, 8),
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(Color.FromArgb(24, 245, 158, 11)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(100, 245, 158, 11)),
+                BorderThickness = new Thickness(3, 1, 1, 1),
                 Child = stack
             });
             ScrollToBottom();
@@ -2502,36 +2627,47 @@ namespace OpenAiStudioVS.ToolWindows
 
         private void AppendErrorCard(string message)
         {
+            var errBox = new TextBox
+            {
+                Text = message,
+                IsReadOnly = true,
+                Style = TryFindStyle("BorderlessTextBox"),
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap
+            };
+            errBox.PreviewMouseWheel += ForwardMouseWheelToChatScroll;
+
             MessagesPanel.Children.Add(new Border
             {
-                Margin = new Thickness(0, 0, 8, 8),
-                Padding = new Thickness(8),
-                CornerRadius = new CornerRadius(4),
-                Background = new SolidColorBrush(Color.FromArgb(28, 220, 38, 38)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(100, 220, 38, 38)),
-                BorderThickness = new Thickness(1),
-                Child = new TextBox
-                {
-                    Text = message,
-                    IsReadOnly = true,
-                    BorderThickness = new Thickness(0),
-                    Background = Brushes.Transparent,
-                    Foreground = Foreground,
-                    TextWrapping = TextWrapping.Wrap
-                }
+                Margin = new Thickness(0, 0, 4, 10),
+                Padding = new Thickness(10, 8, 10, 8),
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(Color.FromArgb(24, 239, 68, 68)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(105, 239, 68, 68)),
+                BorderThickness = new Thickness(3, 1, 1, 1),
+                Child = errBox
             });
             ScrollToBottom();
         }
 
-        private static Button MakeSmallButton(string text)
+        private Button MakeSmallButton(string text, string styleKey)
         {
-            return new Button
+            var btn = new Button
             {
                 Content = text,
-                Padding = new Thickness(7, 2, 7, 2),
-                Margin = new Thickness(0, 0, 4, 0),
-                FontSize = 11
+                Padding = new Thickness(6, 2, 6, 2),
+                Margin = new Thickness(0, 0, 3, 0),
+                FontSize = 10.5
             };
+            if (!string.IsNullOrEmpty(styleKey))
+            {
+                Style st = TryFindStyle(styleKey);
+                if (st != null)
+                {
+                    btn.Style = st;
+                }
+            }
+            return btn;
         }
 
         private void ScrollToBottom()
